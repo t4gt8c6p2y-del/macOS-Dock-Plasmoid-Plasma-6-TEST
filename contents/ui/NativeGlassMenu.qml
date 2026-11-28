@@ -17,6 +17,9 @@ QtObject {
     // Fenêtre qui porte le menu (obligatoire).
     property var window: null
     property bool opened: false
+    // Bouton qui a ouvert le menu (openFrom) : il s'efface pendant que le menu
+    // est ouvert, puisque le menu EST ce bouton devenu plus grand.
+    property Item anchorItem: null
 
     signal activated(string entryId)
     signal dismissed()
@@ -75,9 +78,11 @@ QtObject {
         if (!window || !nativeMenu.available) {
             return;
         }
-        // Sans le liseré blanc lumineux, réservé aux menus du Dock.
+        // Sans le liseré blanc lumineux, réservé aux menus du Dock ; sans
+        // animation non plus (clic droit).
         nativeMenu.popup(window, x, y, direction ? direction : (rightAligned ? "left" : "down"),
             nativeItems(), false, false);
+        anchorItem = null;
     }
 
     // Ouvre le menu SUR le bouton qui l'a déclenché : il part de la taille du
@@ -92,8 +97,11 @@ QtObject {
         var dir = direction ? direction : (rightAligned ? "left" : "down");
         var x = dir === "left" ? origin.x + item.width : origin.x;
         var y = dir === "up" ? origin.y + item.height : origin.y;
-        nativeMenu.popup(window, x, y, dir, nativeItems(), false, false,
+        var shown = nativeMenu.popup(window, x, y, dir, nativeItems(), false, false,
             Qt.rect(origin.x, origin.y, item.width, item.height));
+        // Après popup() : celui-ci ferme d'abord l'ancien menu, ce qui efface
+        // anchorItem (signal closed).
+        anchorItem = shown ? item : null;
     }
 
     function close() {
@@ -105,6 +113,7 @@ QtObject {
         onOpened: menu.opened = true
         onClosed: {
             menu.opened = false;
+            menu.anchorItem = null;
             menu.dismissed();
         }
     }

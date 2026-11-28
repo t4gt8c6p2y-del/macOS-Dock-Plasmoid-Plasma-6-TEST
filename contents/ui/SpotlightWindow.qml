@@ -1365,9 +1365,18 @@ Window {
     // comme la fenêtre de Siri sur macOS 27). La teinte reste assez légère pour
     // que la réfraction des bords se voie : le noir en diagonale (darkLayer)
     // fait le reste.
+    // Opacité totale de la teinte noire de la fenêtre. Une petite part est dans le
+    // verre lui-même (la teinte du shader, la même partout) ; le reste est un voile
+    // dégradé (compactVeil) qui est léger en haut, laisse voir le fond derrière la
+    // barre des boutons, puis devient de plus en plus noir : la teinte d'un shader
+    // ne peut pas varier avec la hauteur, d'où le voile.
+    readonly property real compactTintTotal: Math.max(0.6, panelTint.w)
+    readonly property real compactGlassTint: 0.14
+    readonly property real compactVeilAlpha: Math.min(1,
+        1 - (1 - compactTintTotal) / (1 - compactGlassTint))
     readonly property var compactGlassCfg: Object.assign({}, panelGlassCfg, {
         "radius": compactSurface.radius,
-        "tint": Qt.vector4d(0.012, 0.014, 0.026, Math.max(0.6, panelTint.w))
+        "tint": Qt.vector4d(0.012, 0.014, 0.026, compactGlassTint)
     })
 
     // La barre de recherche reste opaque : le verre ne dessine que son liseré.
@@ -1846,11 +1855,18 @@ Window {
                 id: moreButton
 
                 visible: win.selectedApp === null
+                // Pendant que son menu est ouvert, le bouton s'efface : le menu est
+                // le bouton devenu plus grand.
+                opacity: moreMenu.anchorItem === moreButton ? 0 : 1
                 anchors.right: parent.right
                 anchors.rightMargin: 15
                 anchors.verticalCenter: parent.verticalCenter
                 width: 43
                 height: 43
+
+                Behavior on opacity {
+                    NumberAnimation { duration: 120 }
+                }
 
                 Rectangle {
                     anchors.fill: parent
@@ -2611,9 +2627,34 @@ Window {
                     maskSpreadAtMin: 1.0
                 }
 
-                // Le noir n'est pas plein tout en haut : la barre des boutons
-                // (fermer, agrandir, modèle) laisse voir le verre et devient de
-                // plus en plus noire en descendant, comme sur iOS.
+                // Voile noir qui s'épaissit en descendant : la barre des boutons
+                // (fermer, agrandir, modèle) laisse voir le fond (verre clair),
+                // puis le noir monte peu à peu, comme sur iOS.
+                Rectangle {
+                    id: compactVeil
+
+                    anchors.fill: parent
+                    gradient: Gradient {
+                        GradientStop {
+                            position: 0.0
+                            color: Qt.rgba(0.012, 0.014, 0.026, win.compactVeilAlpha * 0.22)
+                        }
+                        GradientStop {
+                            position: Math.min(0.45, 60 / Math.max(1, compactVeil.height))
+                            color: Qt.rgba(0.012, 0.014, 0.026, win.compactVeilAlpha * 0.62)
+                        }
+                        GradientStop {
+                            position: Math.min(0.9, 120 / Math.max(1, compactVeil.height))
+                            color: Qt.rgba(0.012, 0.014, 0.026, win.compactVeilAlpha)
+                        }
+                        GradientStop {
+                            position: 1.0
+                            color: Qt.rgba(0.012, 0.014, 0.026, win.compactVeilAlpha)
+                        }
+                    }
+                }
+
+                // Le noir en diagonale est lui aussi atténué en haut.
                 Item {
                     anchors.fill: parent
                     layer.enabled: true
@@ -2788,8 +2829,15 @@ Window {
             Rectangle {
                 id: modelChip
 
+                // 0 pendant que son menu est ouvert (le menu est la puce agrandie).
+                property real menuHide: moreMenu.anchorItem === modelChip ? 0 : 1
+
+                Behavior on menuHide {
+                    NumberAnimation { duration: 120 }
+                }
+
                 visible: !!win.chat
-                opacity: win.compactContentOpacity
+                opacity: win.compactContentOpacity * menuHide
                 anchors.horizontalCenter: parent.horizontalCenter
                 y: 20
                 height: 30
@@ -2957,6 +3005,13 @@ Window {
                 // nouvelle conversation, Siri IA, réglages.
                 Rectangle {
                     id: plusButton
+
+                    // Effacé pendant que son menu est ouvert (voir modelChip).
+                    opacity: moreMenu.anchorItem === plusButton ? 0 : 1
+
+                    Behavior on opacity {
+                        NumberAnimation { duration: 120 }
+                    }
 
                     anchors.left: parent.left
                     anchors.verticalCenter: parent.verticalCenter

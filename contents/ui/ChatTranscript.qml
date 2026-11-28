@@ -35,41 +35,66 @@ ListView {
 
     readonly property real textSize: compact ? 14 : 15
 
-    // Messages réellement affichés. La liste reçue (messages) est une copie neuve
-    // à chaque enregistrement de la conversation : l'utiliser telle quelle
-    // reconstruisait TOUTES les bulles (texte Markdown, images) à chaque fois et
-    // ramenait le fil au premier message. On ne remplace donc le modèle que si
-    // le contenu a vraiment changé.
-    property var shownMessages: []
-    property string shownSignature: ""
+    // Messages réellement affichés, dans un ListModel : la liste reçue
+    // (messages) est une copie neuve à chaque enregistrement de la conversation.
+    // L'utiliser telle quelle (tableau JavaScript) reconstruisait TOUTES les
+    // bulles (texte Markdown, images) à chaque message et ramenait le fil au
+    // premier. Ici on compare message par message : une nouvelle question ou
+    // réponse n'ajoute qu'une ligne, les bulles déjà affichées ne bougent pas.
+    ListModel {
+        id: store
+    }
 
-    function messageSignature(list) {
-        var parts = [];
-        for (var i = 0; i < list.length; ++i) {
-            var message = list[i];
-            parts.push(String(message.time) + ":" + String(message.role) + ":"
-                + String(message.text).length + ":" + (message.error === true ? 1 : 0) + ":"
-                + (message.images ? message.images.length : 0) + ":"
-                + (message.sources ? message.sources.length : 0));
-        }
-        return parts.join("|");
+    // Signature de chaque message affiché, et de la liste entière.
+    property var shownParts: []
+    property string shownSignature: ""
+    property string shownFirstTime: ""
+
+    function partSignature(message) {
+        return String(message.time) + ":" + String(message.role) + ":"
+            + String(message.text).length + ":" + (message.error === true ? 1 : 0) + ":"
+            + (message.images ? message.images.length : 0) + ":"
+            + (message.sources ? message.sources.length : 0);
     }
 
     function syncMessages() {
         var list = messages || [];
-        var signature = messageSignature(list);
+        var parts = [];
+        var chars = 0;
+        for (var i = 0; i < list.length; ++i) {
+            parts.push(partSignature(list[i]));
+            chars += String(list[i].text).length;
+        }
+        var signature = parts.join("|");
         if (signature === shownSignature) {
             return;
         }
-        var otherConversation = list.length === 0 || shownMessages.length === 0
-            || String(list[0].time) !== String(shownMessages[0].time);
+        var first = list.length > 0 ? String(list[0].time) : "";
+        var otherConversation = list.length === 0 || store.count === 0 || first !== shownFirstTime;
         var wasAtEnd = otherConversation || stickToEnd || atYEnd || contentHeight <= height + 4;
         var savedY = contentY;
         shownSignature = signature;
-        shownMessages = list;
         if (otherConversation) {
+            // Autre conversation : on vide d'abord, puis on remplit.
+            console.log("macOS Dock: transcript opens a conversation of " + list.length
+                + " messages, " + chars + " characters");
+            store.clear();
+            shownFirstTime = first;
             stickToEnd = true;
         }
+        if (store.count > list.length) {
+            store.remove(list.length, store.count - list.length);
+        }
+        for (var j = 0; j < list.length; ++j) {
+            if (j < store.count) {
+                if (shownParts[j] !== parts[j]) {
+                    store.set(j, { "json": JSON.stringify(list[j]) });
+                }
+            } else {
+                store.append({ "json": JSON.stringify(list[j]) });
+            }
+        }
+        shownParts = parts;
         if (wasAtEnd) {
             scrollTimer.restart();
         } else {
@@ -79,10 +104,24 @@ ListView {
         }
     }
 
+    // Formules → symboles, sans jamais faire échouer l'affichage : une réponse
+    // énorme est montrée telle quelle.
+    function prettyText(raw) {
+        var text = String(raw);
+        if (text.length > 20000) {
+            return text;
+        }
+        try {
+            return MathText.prettify(text);
+        } catch (error) {
+            return text;
+        }
+    }
+
     onMessagesChanged: syncMessages()
     Component.onCompleted: syncMessages()
 
-    model: shownMessages
+    model: store
     spacing: compact ? 10 : 14
     clip: true
     boundsBehavior: Flickable.StopAtBounds
@@ -103,12 +142,24 @@ ListView {
 
     onCountChanged: scrollTimer.restart()
     onBusyChanged: scrollTimer.restart()
+    // Pendant l'écriture d'une réponse, le fil suit le bas du texte. Le défilement
+    // est demandé par un minuteur et non dans le gestionnaire de contentHeight :
+    // positionViewAtEnd() fait varier contentHeight, ce qui relançait le
+    // gestionnaire dans le gestionnaire (boucle de mise en page).
     onContentHeightChanged: {
         if (revealingRows > 0 && stickToEnd) {
-            positionViewAtEnd();
+            followTimer.restart();
         }
     }
     onMovementStarted: stickToEnd = false
+
+    Timer {
+        id: followTimer
+
+        interval: 16
+        repeat: false
+        onTriggered: view.positionViewAtEnd()
+    }
 
     Timer {
         id: scrollTimer
@@ -132,18 +183,22 @@ ListView {
     delegate: Item {
         id: row
 
-        required property var modelData
+        required property string json
+        // Le message, relu de son texte JSON (le modèle est un ListModel : une
+        // nouvelle question n'ajoute qu'une ligne, les autres bulles ne sont pas
+        // reconstruites).
+        readonly property var msg: JSON.parse(json)
 
-        readonly property bool isUser: modelData.role === "user"
-        readonly property bool isError: modelData.error === true
-        readonly property var sourceList: Array.isArray(modelData.sources) ? modelData.sources : []
-        readonly property var queryList: Array.isArray(modelData.queries) ? modelData.queries : []
-        readonly property var attachedList: Array.isArray(modelData.attached) ? modelData.attached : []
+        readonly property bool isUser: msg.role === "user"
+        readonly property bool isError: msg.error === true
+        readonly property var sourceList: Array.isArray(msg.sources) ? msg.sources : []
+        readonly property var queryList: Array.isArray(msg.queries) ? msg.queries : []
+        readonly property var attachedList: Array.isArray(msg.attached) ? msg.attached : []
         // Images envoyées avec cette question : [{ path, name }].
         // (Lue élément par élément : accepte un vrai tableau comme une liste
         // venue du modèle, sans dépendre de Array.isArray.)
         readonly property var imageList: {
-            var list = modelData.images;
+            var list = msg.images;
             var found = [];
             if (list && typeof list.length === "number") {
                 for (var i = 0; i < list.length; ++i) {
@@ -154,7 +209,7 @@ ListView {
             }
             return found;
         }
-        readonly property bool hasText: String(modelData.text).trim().length > 0
+        readonly property bool hasText: String(msg.text).trim().length > 0
         // Taille des images de la question : une seule est grande (en entier),
         // plusieurs sont des vignettes carrées.
         readonly property real imageWidth: imageList.length === 1 ? (view.compact ? 200 : 260) : 108
@@ -168,7 +223,7 @@ ListView {
 
         // Écriture progressive d'une réponse qui vient d'arriver : nombre de
         // caractères déjà affichés (-1 : texte complet, pas d'animation).
-        readonly property string rawText: isUser ? "" : String(modelData.text)
+        readonly property string rawText: isUser ? "" : String(msg.text)
         property int revealCount: -1
         readonly property bool revealing: revealCount >= 0
         property int revealStep: 1
@@ -219,14 +274,14 @@ ListView {
             if (isUser || isError || !view.animateAnswers) {
                 return;
             }
-            var key = String(modelData.time);
+            var key = String(msg.time);
             if (view.revealedKeys[key] === true) {
                 return;
             }
             view.revealedKeys[key] = true;
             // Seule une réponse qui vient d'arriver s'écrit : pas celles d'une
             // conversation que l'on rouvre.
-            var age = Date.now() - Number(modelData.time);
+            var age = Date.now() - Number(msg.time);
             if (age >= 0 && age < 2500) {
                 startReveal();
             }
@@ -262,7 +317,7 @@ ListView {
             id: userMeasure
 
             visible: false
-            text: row.isUser ? row.modelData.text : ""
+            text: row.isUser ? row.msg.text : ""
             font.pixelSize: view.textSize
         }
 
@@ -337,7 +392,7 @@ ListView {
                     readOnly: true
                     selectByMouse: true
                     wrapMode: TextEdit.Wrap
-                    text: row.isUser ? row.modelData.text : ""
+                    text: row.isUser ? row.msg.text : ""
                     font.pixelSize: view.textSize
                     color: "white"
                     selectionColor: Qt.rgba(1, 1, 1, 0.35)
@@ -372,11 +427,11 @@ ListView {
                 readOnly: true
                 selectByMouse: true
                 wrapMode: TextEdit.Wrap
-                textFormat: row.isError ? TextEdit.PlainText : TextEdit.MarkdownText
+                textFormat: row.isError || row.rawText.length > 12000 ? TextEdit.PlainText : TextEdit.MarkdownText
                 // Formules LaTeX → vrais symboles (½, x², √, ×, π…). Pendant
                 // l'écriture progressive, seul le début de la réponse est affiché.
-                text: row.isUser ? "" : (row.isError ? row.modelData.text
-                    : MathText.prettify(row.revealing
+                text: row.isUser ? "" : (row.isError ? row.msg.text
+                    : view.prettyText(row.revealing
                         ? row.rawText.substring(0, row.revealCount) : row.rawText))
                 font.pixelSize: view.textSize
                 color: row.isError ? "#FF6B6B" : view.ink
@@ -384,7 +439,7 @@ ListView {
                 selectedTextColor: view.inkStrong
 
                 // Place de la fin du texte déjà écrit.
-                readonly property rect endRect: positionToRectangle(length)
+                readonly property rect endRect: row.revealing ? positionToRectangle(length) : Qt.rect(0, 0, 0, 0)
 
                 // Point pulsant au bout du texte pendant qu'il s'écrit.
                 Rectangle {
@@ -463,7 +518,7 @@ ListView {
 
             // Recherche forcée, mais Gemini a répondu sans chercher.
             Text {
-                visible: !row.isError && row.modelData.noSearch === true
+                visible: !row.isError && row.msg.noSearch === true
                 opacity: row.revealing ? 0 : 1
                 Behavior on opacity { NumberAnimation { duration: 220 } }
                 width: parent.width
@@ -480,8 +535,8 @@ ListView {
                 Behavior on opacity { NumberAnimation { duration: 220 } }
 
                 Text {
-                    text: row.modelData.label ? String(row.modelData.label)
-                        : (row.modelData.provider !== undefined ? view.providerNameFor(row.modelData.provider) : "")
+                    text: row.msg.label ? String(row.msg.label)
+                        : (row.msg.provider !== undefined ? view.providerNameFor(row.msg.provider) : "")
                     font.pixelSize: 12
                     color: view.inkSoft
                 }
@@ -497,7 +552,7 @@ ListView {
                         anchors.fill: parent
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
-                        onClicked: view.copyRequested(row.modelData.text)
+                        onClicked: view.copyRequested(row.msg.text)
                     }
                 }
             }

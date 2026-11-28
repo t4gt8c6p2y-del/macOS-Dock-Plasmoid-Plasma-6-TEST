@@ -942,6 +942,14 @@ Window {
             Rectangle {
                 id: providerChip
 
+                // Effacée pendant que son menu est ouvert : le menu est la puce
+                // devenue plus grande.
+                opacity: menu.anchorItem === providerChip ? 0 : 1
+
+                Behavior on opacity {
+                    NumberAnimation { duration: 120 }
+                }
+
                 anchors.right: parent.right
                 anchors.rightMargin: 18
                 anchors.verticalCenter: parent.verticalCenter
@@ -1673,6 +1681,12 @@ Window {
             // Bouton « + » : joindre un dossier ou des fichiers.
             InputTool {
                 id: attachButton
+
+                opacity: menu.anchorItem === attachButton ? 0 : 1
+
+                Behavior on opacity {
+                    NumberAnimation { duration: 120 }
+                }
 
                 diameter: 40
                 glyph: "plus"

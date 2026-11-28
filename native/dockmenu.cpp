@@ -14,6 +14,7 @@
 #include <QPainterPath>
 #include <QPainterPathStroker>
 #include <QFontMetrics>
+#include <QHideEvent>
 #include <QMouseEvent>
 #include <QPixmap>
 #include <QPoint>
@@ -51,12 +52,12 @@ QPointF mix(const QPointF &a, const QPointF &b, qreal t)
     return a + (b - a) * t;
 }
 
-// Ouverture « goutte » : la courbe dépasse un peu 1 avant de se poser (comme
-// une goutte qui s'étale puis se rétracte).
+// Ouverture « goutte » : la courbe dépasse très légèrement 1 (moins de 2 %)
+// avant de se poser, comme une goutte qui s'étale puis se rétracte.
 qreal dropEase(qreal t)
 {
     t = qBound<qreal>(0, t, 1);
-    const qreal overshoot = 1.45;
+    const qreal overshoot = 0.7;
     const qreal u = t - 1;
     return 1 + (overshoot + 1) * u * u * u + overshoot * u * u;
 }
@@ -105,9 +106,10 @@ private:
 class SubMenuHeader : public QWidget
 {
 public:
-    SubMenuHeader(const QString &title, QMenu *menu, QWidget *parent)
+    SubMenuHeader(const QString &title, const QIcon &icon, QMenu *menu, QWidget *parent)
         : QWidget(parent)
         , m_title(title)
+        , m_icon(icon)
         , m_menu(menu)
     {
         setCursor(Qt::PointingHandCursor);
@@ -119,7 +121,7 @@ public:
     QSize sizeHint() const override
     {
         const QFontMetrics metrics(font());
-        return QSize(metrics.horizontalAdvance(m_title) + 2 * 18 + 34, metrics.height() + 22);
+        return QSize(metrics.horizontalAdvance(m_title) + textLeft() + 18 + 34, metrics.height() + 26);
     }
 
 protected:
@@ -130,10 +132,14 @@ protected:
         QColor ink = palette().color(QPalette::WindowText);
         painter.setPen(ink);
         painter.setFont(font());
-        painter.drawText(QRect(18, 0, width() - 18 - 44, height()),
+        if (!m_icon.isNull()) {
+            m_icon.paint(&painter, QRect(16, (height() - 22) / 2, 22, 22));
+        }
+        const int left = textLeft();
+        painter.drawText(QRect(left, 0, width() - left - 44, height()),
                          Qt::AlignVCenter | Qt::AlignLeft,
                          QFontMetrics(font()).elidedText(m_title, Qt::ElideRight,
-                                                         width() - 18 - 44));
+                                                         width() - left - 44));
         // Chevron vers le bas.
         QPen pen(ink, 1.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
         painter.setPen(pen);
@@ -152,7 +158,13 @@ protected:
     }
 
 private:
+    int textLeft() const
+    {
+        return m_icon.isNull() ? 18 : 50;
+    }
+
     QString m_title;
+    QIcon m_icon;
     QPointer<QMenu> m_menu;
 };
 
@@ -225,6 +237,15 @@ public:
     void setAnimated(bool animated)
     {
         m_animated = animated;
+    }
+
+    // Fond plein (menus ouverts depuis un bouton) : sombre et presque opaque,
+    // pour que le bouton qui est dessous ne se voie pas à travers le menu.
+    void setFillColor(const QColor &color)
+    {
+        m_fill = color;
+        m_hasFill = true;
+        update();
     }
 
     // Rectangle de départ de l'animation, en coordonnées du corps du menu.
@@ -335,10 +356,7 @@ public:
         if (!isVisible() || !windowHandle()) {
             return;
         }
-        QPainterPath shape = bubblePath();
-        if (m_animating) {
-            shape = revealTransform().map(shape);
-        }
+        const QPainterPath shape = m_animating ? revealPath() : bubblePath();
         QRegion region = glassRegionFromPath(shape);
         // KWin arrondit les coins de la zone floutée avec le rayon (grand) des
         // popups, en partant de la boîte englobante de la région : avec notre
@@ -374,6 +392,16 @@ protected:
         QTimer::singleShot(250, this, [this]() { applyShape(); });
     }
 
+    void hideEvent(QHideEvent *event) override
+    {
+        if (m_animation) {
+            m_animation->stop();
+        }
+        m_animating = false;
+        m_snapshot = QPixmap();
+        QMenu::hideEvent(event);
+    }
+
     void resizeEvent(QResizeEvent *event) override
     {
         QMenu::resizeEvent(event);
@@ -390,25 +418,16 @@ protected:
         painter.setRenderHint(QPainter::Antialiasing);
 
         const QPainterPath path = bubblePath();
-        QColor fill = m_theme.fill;
-        fill.setAlphaF(qBound<qreal>(0, m_theme.fillOpacity, 1));
-        painter.fillPath(path, fill);
-
-        // Liseré fermé, d'une seule couleur : même luminosité partout (côtés,
-        // angles, pointe). Il est adouci par rapport au thème (bubbleRimStrength)
-        // car KWin ajoute déjà sa propre lumière sur la forme.
-        QColor rimColor(255, 255, 255);
-        rimColor.setAlphaF(qBound<qreal>(0, m_theme.rimTop * 2.7 * bubbleRimStrength, 1));
-        if (!m_rim) {
-            rimColor = QColor(0, 0, 0);
-            rimColor.setAlphaF(0.22);
+        // Pendant la prise de la « photo » du contenu (animation), ni fond ni
+        // liseré : l'animation les dessine elle-même sur la forme qui grandit.
+        if (!m_capturing) {
+            painter.fillPath(path, fillColor());
+            // Liseré fermé, d'une seule couleur : même luminosité partout
+            // (côtés, angles, pointe).
+            painter.setPen(rimPen());
+            painter.setBrush(Qt::NoBrush);
+            painter.drawPath(path);
         }
-        QPen pen(rimColor, m_rim ? qMax<qreal>(1.0, m_theme.rimWidth) : 1.0);
-        pen.setJoinStyle(Qt::RoundJoin);
-        pen.setCapStyle(Qt::RoundCap);
-        painter.setPen(pen);
-        painter.setBrush(Qt::NoBrush);
-        painter.drawPath(path);
 
         // Séparateurs : le style (Kvantum) n'en trace aucun sur ce fond
         // transparent, on les dessine nous-mêmes, comme dans les menus macOS.
@@ -439,6 +458,37 @@ protected:
     }
 
 private:
+    // Couleur du fond : celle du thème (quasi transparente, c'est le flou de KWin
+    // qui fait le verre) ou, pour les menus ouverts depuis un bouton, un fond
+    // sombre presque opaque.
+    QColor fillColor() const
+    {
+        if (m_hasFill) {
+            return m_fill;
+        }
+        QColor fill = m_theme.fill;
+        fill.setAlphaF(qBound<qreal>(0, m_theme.fillOpacity, 1));
+        return fill;
+    }
+
+    QPen rimPen() const
+    {
+        QColor rimColor(255, 255, 255);
+        if (m_rim) {
+            rimColor.setAlphaF(qBound<qreal>(0, m_theme.rimTop * 2.7 * bubbleRimStrength, 1));
+        } else if (m_hasFill) {
+            // Menu sombre : un simple filet à peine plus clair que le fond.
+            rimColor.setAlphaF(0.09);
+        } else {
+            rimColor = QColor(0, 0, 0);
+            rimColor.setAlphaF(0.22);
+        }
+        QPen pen(rimColor, m_rim ? qMax<qreal>(1.0, m_theme.rimWidth) : 1.0);
+        pen.setJoinStyle(Qt::RoundJoin);
+        pen.setCapStyle(Qt::RoundCap);
+        return pen;
+    }
+
     // --- Ouverture en goutte ------------------------------------------------------
     QPointF revealOrigin() const
     {
@@ -459,55 +509,52 @@ private:
                 body.top() + m_originFraction.y() * body.height()};
     }
 
-    // Transformation de la goutte à l'instant de l'animation : elle part d'un
-    // petit point et s'étire un peu plus vite en hauteur qu'en largeur.
-    QTransform revealTransform() const
+    // Rectangle d'où part l'animation (coordonnées de la fenêtre) : la ligne du
+    // menu parent pour un sous-menu, le bouton lui-même pour un menu ouvert depuis
+    // un bouton, sinon un petit point.
+    QRectF revealStartRect() const
     {
+        const QRectF full = QRectF(rect()).marginsRemoved(contentsMargins());
         if (m_hasStartRect) {
-            const QRectF full = QRectF(rect()).marginsRemoved(contentsMargins());
-            const QRectF start = m_startRect.translated(full.topLeft());
-            const qreal ex = dropEase(m_progress);
-            const qreal ey = dropEase(qMin<qreal>(1, m_progress * 1.12));
-            const QRectF now(start.x() + (full.x() - start.x()) * ex,
-                             start.y() + (full.y() - start.y()) * ey,
-                             start.width() + (full.width() - start.width()) * ex,
-                             start.height() + (full.height() - start.height()) * ey);
-            const qreal bx = qMax<qreal>(0.04, now.width() / qMax<qreal>(1, full.width()));
-            const qreal by = qMax<qreal>(0.04, now.height() / qMax<qreal>(1, full.height()));
-            QTransform fromRow;
-            fromRow.translate(now.x(), now.y());
-            fromRow.scale(bx, by);
-            fromRow.translate(-full.x(), -full.y());
-            return fromRow;
+            return m_startRect.translated(full.topLeft());
         }
         if (m_hasButton) {
-            const QRectF full = QRectF(rect()).marginsRemoved(contentsMargins());
-            const QSizeF start(qMin(m_buttonSize.width(), full.width()),
-                               qMin(m_buttonSize.height(), full.height()));
-            const QPointF startPos(m_buttonRight ? full.right() - start.width() : full.left(),
-                                   m_buttonBottom ? full.bottom() - start.height() : full.top());
-            const qreal ex = dropEase(m_progress);
-            const qreal ey = dropEase(qMin<qreal>(1, m_progress * 1.18));
-            const QRectF now(startPos.x() + (full.x() - startPos.x()) * ex,
-                             startPos.y() + (full.y() - startPos.y()) * ey,
-                             start.width() + (full.width() - start.width()) * ex,
-                             start.height() + (full.height() - start.height()) * ey);
-            const qreal bx = qMax<qreal>(0.04, now.width() / qMax<qreal>(1, full.width()));
-            const qreal by = qMax<qreal>(0.04, now.height() / qMax<qreal>(1, full.height()));
-            QTransform fromButton;
-            fromButton.translate(now.x(), now.y());
-            fromButton.scale(bx, by);
-            fromButton.translate(-full.x(), -full.y());
-            return fromButton;
+            const QSizeF size(qMin(m_buttonSize.width(), full.width()),
+                              qMin(m_buttonSize.height(), full.height()));
+            const QPointF position(m_buttonRight ? full.right() - size.width() : full.left(),
+                                   m_buttonBottom ? full.bottom() - size.height() : full.top());
+            return QRectF(position, size);
         }
-        const qreal sx = qMax<qreal>(0.04, 0.12 + 0.88 * dropEase(m_progress));
-        const qreal sy = qMax<qreal>(0.04, 0.12 + 0.88 * dropEase(qMin<qreal>(1, m_progress * 1.18)));
         const QPointF origin = revealOrigin();
-        QTransform transform;
-        transform.translate(origin.x(), origin.y());
-        transform.scale(sx, sy);
-        transform.translate(-origin.x(), -origin.y());
-        return transform;
+        return QRectF(origin.x() - 6, origin.y() - 6, 12, 12);
+    }
+
+    // Forme du menu à cet instant de l'animation : un rectangle arrondi qui part
+    // du bouton (un peu plus vite en hauteur qu'en largeur) et grandit jusqu'à la
+    // taille du menu. Le rayon des angles passe de celui du bouton à celui du menu.
+    QPainterPath revealPath() const
+    {
+        const QRectF full = QRectF(rect()).marginsRemoved(contentsMargins());
+        const QRectF start = revealStartRect();
+        const qreal ex = dropEase(m_progress);
+        const qreal ey = dropEase(qMin<qreal>(1, m_progress * 1.12));
+        QRectF now(start.x() + (full.x() - start.x()) * ex,
+                   start.y() + (full.y() - start.y()) * ey,
+                   start.width() + (full.width() - start.width()) * ex,
+                   start.height() + (full.height() - start.height()) * ey);
+        now = now.intersected(QRectF(rect()));
+        const QRectF edge = now.adjusted(0.5, 0.5, -0.5, -0.5);
+        QPainterPath path;
+        if (edge.width() < 2 || edge.height() < 2) {
+            return path;
+        }
+        const qreal startRadius = qMin(start.width(), start.height()) / 2;
+        const qreal finalRadius = cornerRadius(full.adjusted(0.5, 0.5, -0.5, -0.5));
+        const qreal radius = qBound<qreal>(
+            2, startRadius + (finalRadius - startRadius) * qBound<qreal>(0, ex, 1),
+            qMin(edge.width(), edge.height()) / 2);
+        path.addRoundedRect(edge, radius, radius);
+        return path;
     }
 
     void startReveal()
@@ -518,19 +565,27 @@ private:
             m_animating = false;
             return;
         }
-        m_snapshot = QPixmap();
         m_progress = 0;
+        m_frame = 0;
         m_animating = true;
+        captureSnapshot();
         if (!m_animation) {
             m_animation = new QVariantAnimation(this);
             m_animation->setStartValue(0.0);
             m_animation->setEndValue(1.0);
-            m_animation->setDuration(340);
-            m_animation->setEasingCurve(QEasingCurve::OutSine);
+            m_animation->setDuration(320);
+            m_animation->setEasingCurve(QEasingCurve::Linear);
             connect(m_animation, &QVariantAnimation::valueChanged, this,
                     [this](const QVariant &value) {
+                        if (!m_animating) {
+                            return;
+                        }
                         m_progress = value.toReal();
-                        applyShape();
+                        // La demande de flou à KWin n'est pas refaite à chaque
+                        // image : une sur deux suffit.
+                        if ((++m_frame & 1) == 0) {
+                            applyShape();
+                        }
                         update();
                     });
             connect(m_animation, &QVariantAnimation::finished, this, [this]() {
@@ -544,6 +599,8 @@ private:
         m_animation->start();
     }
 
+    // « Photo » du contenu du menu (entrées et séparateurs, sans fond), prise une
+    // seule fois avant le premier dessin : l'animation la découvre peu à peu.
     void captureSnapshot()
     {
         m_capturing = true;
@@ -558,14 +615,24 @@ private:
 
     void paintReveal()
     {
-        if (m_snapshot.isNull()) {
-            captureSnapshot();
-        }
         QPainter painter(this);
-        painter.setRenderHint(QPainter::SmoothPixmapTransform);
-        painter.setOpacity(qBound<qreal>(0, m_progress * ((m_hasButton || m_hasStartRect) ? 3.2 : 2.4), 1));
-        painter.setTransform(revealTransform());
-        painter.drawPixmap(QPointF(0, 0), m_snapshot);
+        painter.setRenderHint(QPainter::Antialiasing);
+        const QPainterPath shape = revealPath();
+        // Le fond est plein dès la première image : il cache le bouton.
+        painter.fillPath(shape, fillColor());
+        // Le contenu apparaît une fois la forme lancée, rogné par la forme (il
+        // n'est jamais déformé).
+        const qreal content = qBound<qreal>(0, (m_progress - 0.12) / 0.45, 1);
+        if (content > 0 && !m_snapshot.isNull()) {
+            painter.save();
+            painter.setClipPath(shape);
+            painter.setOpacity(content);
+            painter.drawPixmap(QPointF(0, 0), m_snapshot);
+            painter.restore();
+        }
+        painter.setPen(rimPen());
+        painter.setBrush(Qt::NoBrush);
+        painter.drawPath(shape);
     }
 
     TailSide m_side;
@@ -575,6 +642,8 @@ private:
     QPointF m_originFraction{0, 0};
     QSizeF m_buttonSize;
     QRectF m_startRect;
+    QColor m_fill;
+    bool m_hasFill = false;
     bool m_hasStartRect = false;
     bool m_animated = false;
     qreal m_radius = 0;
@@ -582,6 +651,7 @@ private:
     bool m_buttonRight = false;
     bool m_buttonBottom = false;
     qreal m_progress = 1;
+    int m_frame = 0;
     bool m_animating = false;
     bool m_capturing = false;
     int m_tailOffset = 0;
@@ -649,6 +719,9 @@ void DockMenu::addItems(QMenu *menu, const QVariantList &items)
             subMenu->setAnimated(m_animated);
             if (m_animated) {
                 subMenu->setCornerRadius(20);
+                // Un gris un peu plus clair que le menu : il se détache de lui
+                // quand il le recouvre.
+                subMenu->setFillColor(QColor(62, 62, 66, 232));
             }
             subMenu->setTitle(text);
             subMenu->setIcon(icon);
@@ -661,27 +734,26 @@ void DockMenu::addItems(QMenu *menu, const QVariantList &items)
                 subMenu->winId();
                 if (subMenu->windowHandle() && menu->windowHandle()) {
                     subMenu->windowHandle()->setTransientParent(menu->windowHandle());
-                    // Les marges transparentes des deux menus s'ajouteraient :
-                    // on rapproche le sous-menu (comme avant ces marges).
-                    // Le sous-menu se pose PAR-DESSUS son menu, à son bord
-                    // gauche et un peu plus bas : le haut du menu parent
-                    // dépasse au-dessus. Il sort de la ligne qui l'ouvre.
+                    // Le sous-menu se pose PAR-DESSUS son menu : même bord gauche,
+                    // un peu plus bas, et aussi large. Le haut du menu parent
+                    // dépasse au-dessus (comme sur iOS). L'animation part de la
+                    // ligne qui l'a ouvert. Les deux fenêtres ont la même marge
+                    // transparente (pad) : les corps se superposent exactement.
                     const int pad = subMenu->pad();
                     const int drop = 34;
                     const int parentWidth = menu->width();
                     const QRect row = menu->actionGeometry(subMenu->menuAction());
                     subMenu->setMinimumWidth(parentWidth);
-                    subMenu->windowHandle()->setProperty(
-                        "_q_waylandPopupOffset", QPoint(-parentWidth, drop - row.y()));
+                    subMenu->setDesiredPosition(menu->pos() + QPoint(0, drop));
                     subMenu->setRevealStartRect(QRectF(
                         0, row.y() - drop - pad, parentWidth - 2 * pad,
                         row.isNull() ? 30 : row.height()));
                 }
             });
-            // En-tête : le nom du service (gras) et un chevron ; un clic referme
-            // le sous-menu.
+            // En-tête : l'icône et le nom du service (gras) avec un chevron ; un
+            // clic referme le sous-menu.
             QWidgetAction *header = new QWidgetAction(subMenu);
-            header->setDefaultWidget(new SubMenuHeader(text, subMenu, subMenu));
+            header->setDefaultWidget(new SubMenuHeader(text, icon, subMenu, subMenu));
             subMenu->addAction(header);
             subMenu->addSeparator();
             addItems(subMenu, children);
@@ -741,8 +813,15 @@ bool DockMenu::popup(QWindow *parentWindow, qreal x, qreal y,
     m_animated = button.isValid();
     shapedMenu->setRim(rim);
     shapedMenu->setAnimated(m_animated);
+    // Trace dans le journal (journalctl --user -b | grep "macOS Dock") : permet de
+    // vérifier que cette version du module natif est bien celle qui tourne.
+    qInfo().noquote() << "macOS Dock: native menu, animated from button =" << m_animated
+                      << "(module 61)";
     if (m_animated) {
         shapedMenu->setCornerRadius(20);
+        // Fond sombre presque opaque : le bouton d'où le menu part ne doit pas se
+        // voir à travers.
+        shapedMenu->setFillColor(QColor(28, 28, 30, 240));
     }
     if (!bubble) {
         // La goutte part du point où le menu a été demandé.
