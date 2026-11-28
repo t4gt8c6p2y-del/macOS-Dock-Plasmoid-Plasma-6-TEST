@@ -2700,27 +2700,6 @@ Window {
                 }
             }
 
-            // Givre de la barre du haut (fermer, agrandir, modèle) : un voile clair,
-            // posé PAR-DESSUS tout le noir (sans masque, donc impossible à
-            // masquer par erreur), le plus clair tout en haut et qui disparaît
-            // vers le bas : la barre est grise en haut puis devient de plus en
-            // plus noire, comme sur iOS.
-            Rectangle {
-                id: topFrost
-
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.top: parent.top
-                height: Math.min(parent.height, 150)
-                radius: compactSurface.radius
-                gradient: Gradient {
-                    GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, 0.30) }
-                    GradientStop { position: 0.35; color: Qt.rgba(1, 1, 1, 0.16) }
-                    GradientStop { position: 0.7; color: Qt.rgba(1, 1, 1, 0.04) }
-                    GradientStop { position: 1.0; color: Qt.rgba(1, 1, 1, 0.0) }
-                }
-            }
-
             // Masque du fondu du haut : transparent en haut de la fenêtre, plein à
             // partir du bas de la barre des boutons.
             Item {
@@ -2777,6 +2756,7 @@ Window {
             MouseArea {
                 id: dragArea
 
+                z: 2
                 property real startX: 0
                 property real startY: 0
                 property real originX: 0
@@ -2812,13 +2792,14 @@ Window {
             Rectangle {
                 id: closeButton
 
+                z: 3
                 opacity: win.compactContentOpacity
                 x: 16
                 y: 16
                 width: 38
                 height: 38
                 radius: 19
-                color: Qt.rgba(1, 1, 1, closeMouse.containsMouse ? 0.26 : 0.16)
+                color: Qt.rgba(0.72, 0.72, 0.76, closeMouse.containsMouse ? 0.40 : 0.27)
 
                 SpotlightGlyph {
                     anchors.centerIn: parent
@@ -2840,6 +2821,7 @@ Window {
 
             // Ouvrir la conversation dans l'application Siri IA.
             Rectangle {
+                z: 3
                 visible: win.assistantEnabled
                 opacity: win.compactContentOpacity
                 x: parent.width - width - 16
@@ -2847,7 +2829,7 @@ Window {
                 width: 38
                 height: 38
                 radius: 19
-                color: Qt.rgba(1, 1, 1, expandMouse.containsMouse ? 0.26 : 0.16)
+                color: Qt.rgba(0.72, 0.72, 0.76, expandMouse.containsMouse ? 0.40 : 0.27)
 
                 SpotlightGlyph {
                     anchors.centerIn: parent
@@ -2872,6 +2854,7 @@ Window {
             Rectangle {
                 id: modelChip
 
+                z: 3
                 // 0 pendant que son menu est ouvert (le menu est la puce agrandie).
                 property real menuHide: moreMenu.anchorItem === modelChip ? 0 : 1
 
@@ -2887,8 +2870,8 @@ Window {
                 width: Math.min(chipRow.implicitWidth + 24,
                     Math.max(60, parent.width - 2 * (16 + 38 + 12)))
                 radius: 15
-                color: Qt.rgba(1, 1, 1, chipMouse.containsMouse
-                    || (moreMenu.opened && win.modelMenuShown) ? 0.26 : 0.16)
+                color: Qt.rgba(0.72, 0.72, 0.76, chipMouse.containsMouse
+                    || (moreMenu.opened && win.modelMenuShown) ? 0.40 : 0.27)
 
                 Row {
                     id: chipRow
@@ -2939,7 +2922,10 @@ Window {
                 anchors.right: parent.right
                 anchors.top: parent.top
                 anchors.bottom: attachStrip.top
-                anchors.topMargin: 66
+                // Le texte commence sous la barre mais défile jusqu'en haut : il
+                // s'estompe dans le fondu noir (topFadeOverlay), sans coupure.
+                anchors.topMargin: 0
+                topInset: 74
                 anchors.leftMargin: 18
                 anchors.rightMargin: 18
                 anchors.bottomMargin: 8
@@ -2959,6 +2945,27 @@ Window {
                 }
                 onImageClicked: function (path) {
                     imageViewer.show(path);
+                }
+            }
+
+            // Fondu noir du haut : le texte de la conversation défile sous la barre
+            // (fermer, agrandir, modèle) et s'estompe de plus en plus en montant,
+            // jusqu'à disparaître dans le noir tout en haut (comme sur iOS).
+            Rectangle {
+                id: topFadeOverlay
+
+                z: 1
+                opacity: win.compactContentOpacity
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                height: Math.min(parent.height, 104)
+                radius: compactSurface.radius
+                gradient: Gradient {
+                    GradientStop { position: 0.0; color: Qt.rgba(0, 0, 0, 0.97) }
+                    GradientStop { position: 0.35; color: Qt.rgba(0, 0, 0, 0.86) }
+                    GradientStop { position: 0.74; color: Qt.rgba(0, 0, 0, 0.22) }
+                    GradientStop { position: 1.0; color: Qt.rgba(0, 0, 0, 0.0) }
                 }
             }
 
