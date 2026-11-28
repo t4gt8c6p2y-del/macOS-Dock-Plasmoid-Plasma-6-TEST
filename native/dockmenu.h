@@ -29,6 +29,9 @@ class DockMenu : public QObject
     Q_OBJECT
     Q_PROPERTY(bool available READ available CONSTANT)
     Q_PROPERTY(bool visible READ isVisible NOTIFY visibleChanged)
+    // Vitesse de l'animation d'ouverture et de fermeture (1 = normale).
+    Q_PROPERTY(qreal animationSpeed READ animationSpeed WRITE setAnimationSpeed
+               NOTIFY animationSpeedChanged)
 
 public:
     explicit DockMenu(QObject *parent = nullptr);
@@ -37,6 +40,14 @@ public:
     /** Faux si le processus n'a pas de QApplication (pas de widgets). */
     bool available() const;
     bool isVisible() const;
+    qreal animationSpeed() const { return m_speed; }
+    void setAnimationSpeed(qreal speed)
+    {
+        if (m_speed != speed) {
+            m_speed = speed;
+            Q_EMIT animationSpeedChanged();
+        }
+    }
 
     /**
      * Ouvre le menu à l'endroit du clic. (x, y) sont en coordonnées de la
@@ -69,6 +80,7 @@ Q_SIGNALS:
     void opened();
     void closed();
     void visibleChanged();
+    void animationSpeedChanged();
 
 private:
     void addItems(QMenu *menu, const QVariantList &items);
@@ -78,4 +90,5 @@ private:
     bool m_visible = false;
     bool m_rim = true;
     bool m_animated = false;
+    qreal m_speed = 1.0;
 };

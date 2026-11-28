@@ -144,6 +144,9 @@ PlasmoidItem {
         Plasmoid.configuration.spotlightMenuChroma, 0.3, 0, 1)
     readonly property real spotlightMenuSpec: boundedNumber(
         Plasmoid.configuration.spotlightMenuSpec, 0.7, 0, 1)
+    // Vitesse d'agrandissement / réduction des menus de Spotlight et de Siri IA.
+    readonly property real spotlightMenuSpeed: boundedNumber(
+        Plasmoid.configuration.spotlightMenuSpeed, 1, 0.25, 4)
     // Curseur de flou 2 % .. 100 % -> rayon de 1 à 60 pixels.
     readonly property real glassBlurRadius: wallpaperBlur * 60
     readonly property real glassThickness: boundedNumber(
@@ -5518,6 +5521,7 @@ PlasmoidItem {
         menuIor: root.spotlightMenuIor
         menuChroma: root.spotlightMenuChroma
         menuSpec: root.spotlightMenuSpec
+        menuAnimationSpeed: root.spotlightMenuSpeed
         assistantEnabled: root.showSiriButton
 
         onFavoritesChangeRequested: (ids) => {
@@ -5551,6 +5555,7 @@ PlasmoidItem {
         lightMode: Math.round(root.boundedNumber(
             Plasmoid.configuration.siriTheme, 1, 0, 1)) === 1
         listMode: Plasmoid.configuration.siriListMode === true
+        menuAnimationSpeed: root.spotlightMenuSpeed
         onListModeRequested: (value) => {
             Plasmoid.configuration.siriListMode = value;
         }

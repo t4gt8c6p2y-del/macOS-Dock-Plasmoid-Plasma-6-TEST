@@ -20,6 +20,8 @@ QtObject {
     // Bouton qui a ouvert le menu (openFrom) : il s'efface pendant que le menu
     // est ouvert, puisque le menu EST ce bouton devenu plus grand.
     property Item anchorItem: null
+    // Vitesse d'agrandissement / réduction (1 = normale).
+    property real animationSpeed: 1
 
     signal activated(string entryId)
     signal dismissed()
@@ -109,6 +111,7 @@ QtObject {
     }
 
     readonly property DockEffects.DockMenu nativeMenu: DockEffects.DockMenu {
+        animationSpeed: menu.animationSpeed
         onTriggered: (entryId) => menu.activated(entryId)
         onOpened: menu.opened = true
         onClosed: {

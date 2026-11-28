@@ -860,6 +860,10 @@ msgid "Edge blur:"
 msgstr "Flou des bords :"
 
 #: contents/ui/ConfigGeneral.qml
+msgid "Menu expansion speed:"
+msgstr "Vitesse d'agrandissement des menus :"
+
+#: contents/ui/ConfigGeneral.qml
 msgid "Edge highlight:"
 msgstr "Reflet des bords :"
 

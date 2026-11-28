@@ -275,6 +275,9 @@
     <entry name="spotlightMenuSpec" type="Double">
       <default>0.7</default>
     </entry>
+    <entry name="spotlightMenuSpeed" type="Double">
+      <default>1.0</default>
+    </entry>
     <entry name="spotlightIconImage" type="String">
       <default></default>
     </entry>

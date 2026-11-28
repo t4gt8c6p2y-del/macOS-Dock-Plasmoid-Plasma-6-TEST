@@ -102,74 +102,6 @@ private:
 // comme dans un menu ordinaire. Le fond est quasi transparent : c'est le flou
 // de KWin (effet Glass), demandé sur la forme exacte de la bulle, qui le
 // rend visible. Couleurs, liseré et rayon viennent du thème Liquid Glass.
-// En-tête d'un sous-menu : le nom du service en gras et un chevron vers le bas
-// (comme « Notes récentes ⌄ » sur iOS). Un clic referme le sous-menu et laisse
-// le menu parent ouvert.
-class SubMenuHeader : public QWidget
-{
-public:
-    SubMenuHeader(const QString &title, const QIcon &icon, QMenu *menu, QWidget *parent)
-        : QWidget(parent)
-        , m_title(title)
-        , m_icon(icon)
-        , m_menu(menu)
-    {
-        setCursor(Qt::PointingHandCursor);
-        QFont bold = font();
-        bold.setBold(true);
-        setFont(bold);
-    }
-
-    QSize sizeHint() const override
-    {
-        const QFontMetrics metrics(font());
-        return QSize(metrics.horizontalAdvance(m_title) + textLeft() + 18 + 34, metrics.height() + 26);
-    }
-
-protected:
-    void paintEvent(QPaintEvent *) override
-    {
-        QPainter painter(this);
-        painter.setRenderHint(QPainter::Antialiasing);
-        QColor ink = palette().color(QPalette::WindowText);
-        painter.setPen(ink);
-        painter.setFont(font());
-        if (!m_icon.isNull()) {
-            m_icon.paint(&painter, QRect(16, (height() - 22) / 2, 22, 22));
-        }
-        const int left = textLeft();
-        painter.drawText(QRect(left, 0, width() - left - 44, height()),
-                         Qt::AlignVCenter | Qt::AlignLeft,
-                         QFontMetrics(font()).elidedText(m_title, Qt::ElideRight,
-                                                         width() - left - 44));
-        // Chevron vers le bas.
-        QPen pen(ink, 1.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
-        painter.setPen(pen);
-        const qreal cx = width() - 26;
-        const qreal cy = height() / 2.0;
-        QPolygonF chevron;
-        chevron << QPointF(cx - 5, cy - 2.5) << QPointF(cx, cy + 2.5) << QPointF(cx + 5, cy - 2.5);
-        painter.drawPolyline(chevron);
-    }
-
-    void mouseReleaseEvent(QMouseEvent *event) override
-    {
-        if (event->button() == Qt::LeftButton && m_menu) {
-            m_menu->close();
-        }
-    }
-
-private:
-    int textLeft() const
-    {
-        return m_icon.isNull() ? 18 : 50;
-    }
-
-    QString m_title;
-    QIcon m_icon;
-    QPointer<QMenu> m_menu;
-};
-
 class BubbleMenu : public PositionedMenu
 {
 public:
@@ -239,6 +171,12 @@ public:
     void setAnimated(bool animated)
     {
         m_animated = animated;
+    }
+
+    // Vitesse de l'animation (1 = normale, 2 = deux fois plus rapide).
+    void setSpeed(qreal speed)
+    {
+        m_speed = qBound(0.25, speed, 4.0);
     }
 
     // Ferme tout de suite, sans animation (avant d'ouvrir un autre menu).
@@ -628,7 +566,6 @@ private:
             m_animation = new QVariantAnimation(this);
             m_animation->setStartValue(0.0);
             m_animation->setEndValue(1.0);
-            m_animation->setDuration(320);
             m_animation->setEasingCurve(QEasingCurve::Linear);
             connect(m_animation, &QVariantAnimation::valueChanged, this,
                     [this](const QVariant &value) {
@@ -652,6 +589,7 @@ private:
             });
         }
         m_animation->stop();
+        m_animation->setDuration(qRound(320 / m_speed));
         m_animation->start();
     }
 
@@ -684,7 +622,7 @@ private:
         m_closeAnimation->stop();
         m_closeAnimation->setStartValue(m_progress);
         m_closeAnimation->setEndValue(0.0);
-        m_closeAnimation->setDuration(230);
+        m_closeAnimation->setDuration(qRound(230 / m_speed));
         m_closeAnimation->start();
     }
 
@@ -756,6 +694,7 @@ private:
     bool m_hasFill = false;
     bool m_hasStartRect = false;
     bool m_animated = false;
+    qreal m_speed = 1.0;
     qreal m_radius = 0;
     bool m_hasButton = false;
     bool m_buttonRight = false;
@@ -826,10 +765,6 @@ void DockMenu::addItems(QMenu *menu, const QVariantList &items)
             // Même fond et même liseré que la bulle, sans pointe.
             BubbleMenu *subMenu = new BubbleMenu(BubbleMenu::TailSide::None, menu);
             subMenu->setRim(m_rim);
-            subMenu->setAnimated(m_animated);
-            if (m_animated) {
-                subMenu->setCornerRadius(20);
-            }
             subMenu->setTitle(text);
             subMenu->setIcon(icon);
             menu->addMenu(subMenu);
@@ -841,43 +776,13 @@ void DockMenu::addItems(QMenu *menu, const QVariantList &items)
                 subMenu->winId();
                 if (subMenu->windowHandle() && menu->windowHandle()) {
                     subMenu->windowHandle()->setTransientParent(menu->windowHandle());
-                    // Le sous-menu se pose PAR-DESSUS son menu : même bord gauche,
-                    // un peu plus bas, et aussi large. Le haut du menu parent
-                    // dépasse au-dessus (comme sur iOS). L'animation part de la
-                    // ligne qui l'a ouvert. Les deux fenêtres ont la même marge
-                    // transparente (pad) : les corps se superposent exactement.
+                    // Les marges transparentes des deux menus s'ajouteraient :
+                    // on rapproche le sous-menu (comme avant ces marges).
                     const int pad = subMenu->pad();
-                    const int drop = 34;
-                    const int parentWidth = menu->width();
-                    const QRect row = menu->actionGeometry(subMenu->menuAction());
-                    subMenu->setMinimumWidth(parentWidth);
-                    subMenu->setDesiredPosition(menu->pos() + QPoint(0, drop));
-                    // Sous Wayland, Qt devine mal la position d'un sous-menu (il le
-                    // met à côté). Comme pour le menu principal, on décrit le
-                    // positionneur : point d'ancrage DANS la fenêtre du menu parent
-                    // (son bord gauche, 34 px plus bas), le sous-menu s'étend vers
-                    // le bas et la droite à partir de ce point.
-                    QWindow *handle = subMenu->windowHandle();
-                    handle->setProperty("_q_waylandPopupAnchorRect",
-                                        QRect(QPoint(0, drop), QSize(1, 1)));
-                    handle->setProperty("_q_waylandPopupAnchor",
-                                        QVariant::fromValue(Qt::Edges(Qt::TopEdge | Qt::LeftEdge)));
-                    handle->setProperty("_q_waylandPopupGravity",
-                                        QVariant::fromValue(Qt::Edges(Qt::BottomEdge | Qt::RightEdge)));
-                    // slide_x = 1, slide_y = 2
-                    handle->setProperty("_q_waylandPopupConstraintAdjustment", uint(1 | 2));
-                    handle->setProperty("_q_waylandPopupOffset", QPoint(0, 0));
-                    subMenu->setRevealStartRect(QRectF(
-                        0, row.y() - drop - pad, parentWidth - 2 * pad,
-                        row.isNull() ? 30 : row.height()));
+                    subMenu->windowHandle()->setProperty(
+                        "_q_waylandPopupOffset", QPoint(-2 * pad, -pad));
                 }
             });
-            // En-tête : l'icône et le nom du service (gras) avec un chevron ; un
-            // clic referme le sous-menu.
-            QWidgetAction *header = new QWidgetAction(subMenu);
-            header->setDefaultWidget(new SubMenuHeader(text, icon, subMenu, subMenu));
-            subMenu->addAction(header);
-            subMenu->addSeparator();
             addItems(subMenu, children);
             continue;
         }
@@ -942,10 +847,11 @@ bool DockMenu::popup(QWindow *parentWindow, qreal x, qreal y,
     m_animated = button.isValid();
     shapedMenu->setRim(rim);
     shapedMenu->setAnimated(m_animated);
+    shapedMenu->setSpeed(m_speed);
     // Trace dans le journal (journalctl --user -b | grep "macOS Dock") : permet de
     // vérifier que cette version du module natif est bien celle qui tourne.
     qInfo().noquote() << "macOS Dock: native menu, animated from button =" << m_animated
-                      << "(module 62)";
+                      << "(module 63)";
     if (m_animated) {
         // Même fond que les menus de KDE (verre + flou de KWin).
         shapedMenu->setCornerRadius(20);

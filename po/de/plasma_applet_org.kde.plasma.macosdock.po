@@ -858,6 +858,10 @@ msgid "Edge blur:"
 msgstr "Randunschärfe:"
 
 #: contents/ui/ConfigGeneral.qml
+msgid "Menu expansion speed:"
+msgstr "Menü-Öffnungsgeschwindigkeit:"
+
+#: contents/ui/ConfigGeneral.qml
 msgid "Edge highlight:"
 msgstr "Randreflex:"
 

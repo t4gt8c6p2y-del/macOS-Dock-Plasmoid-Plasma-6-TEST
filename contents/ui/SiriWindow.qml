@@ -33,6 +33,7 @@ Window {
     property bool lightMode: true
     // Barre latérale : discussions en liste (vrai) ou en cartes (faux).
     property bool listMode: false
+    property real menuAnimationSpeed: 1
 
     readonly property color accent: "#0A84FF"
     // --- Palette (sombre ou claire) ---
@@ -2069,6 +2070,7 @@ Window {
         id: menu
 
         window: win
+        animationSpeed: win.menuAnimationSpeed
         onActivated: function (entryId) {
             win.handleMenu(entryId);
         }

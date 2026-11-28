@@ -110,6 +110,7 @@ KCM.SimpleKCM {
     property alias cfg_spotlightMenuIor: spotlightMenuIorSlider.value
     property alias cfg_spotlightMenuChroma: spotlightMenuChromaSlider.value
     property alias cfg_spotlightMenuSpec: spotlightMenuSpecSlider.value
+    property alias cfg_spotlightMenuSpeed: spotlightMenuSpeedSlider.value
     property alias cfg_siriIconImage: siriIconImageField.text
     property alias cfg_spotlightReplaceLauncher: replaceLauncherCheckBox.checked
     property var cfg_spotlightFavorites: []
@@ -216,6 +217,7 @@ KCM.SimpleKCM {
     property real cfg_spotlightMenuIorDefault: 1.7
     property real cfg_spotlightMenuChromaDefault: 0.3
     property real cfg_spotlightMenuSpecDefault: 0.7
+    property real cfg_spotlightMenuSpeedDefault: 1.0
     property string cfg_siriIconImageDefault: ""
     property bool cfg_spotlightReplaceLauncherDefault: true
     property var cfg_spotlightFavoritesDefault: []
@@ -276,7 +278,8 @@ KCM.SimpleKCM {
         // Liquid Glass du menu d'applications.
         "spotlightMenuBlur": [0, 64], "spotlightMenuThickness": [1, 80],
         "spotlightMenuRefraction": [0, 300], "spotlightMenuIor": [1, 4],
-        "spotlightMenuChroma": [0, 1], "spotlightMenuSpec": [0, 1]
+        "spotlightMenuChroma": [0, 1], "spotlightMenuSpec": [0, 1],
+        "spotlightMenuSpeed": [0.25, 4]
     })
     // Réglages du verre du Spotlight (onglet « Spotlight ») : remis à zéro avec
     // « Réinitialiser ».
@@ -284,7 +287,7 @@ KCM.SimpleKCM {
         "spotlightLiveBackdrop", "spotlightGlassTint", "spotlightGlassDarken",
         "spotlightBorderStrength", "spotlightBorderWidth",
         "spotlightMenuBlur", "spotlightMenuThickness", "spotlightMenuRefraction",
-        "spotlightMenuIor", "spotlightMenuChroma", "spotlightMenuSpec"
+        "spotlightMenuIor", "spotlightMenuChroma", "spotlightMenuSpec", "spotlightMenuSpeed"
     ]
     readonly property var styleBooleanKeys: [
         "useThemeBackground", "hideOnMaximized", "showFolderView",
@@ -2083,6 +2086,23 @@ KCM.SimpleKCM {
                     }
                 }
 
+                RowLayout {
+                    Kirigami.FormData.label: i18n("Menu expansion speed:")
+
+                    QQC2.Slider {
+                        id: spotlightMenuSpeedSlider
+                        Layout.fillWidth: true
+                        from: 0.25
+                        to: 3
+                        stepSize: 0.05
+                        live: true
+                    }
+
+                    QQC2.Label {
+                        text: "×" + spotlightMenuSpeedSlider.value.toFixed(2)
+                    }
+                }
+
                 QQC2.Button {
                     Kirigami.FormData.label: ""
                     icon.name: "edit-reset"
@@ -2094,6 +2114,7 @@ KCM.SimpleKCM {
                         spotlightMenuIorSlider.value = configPage.cfg_spotlightMenuIorDefault;
                         spotlightMenuChromaSlider.value = configPage.cfg_spotlightMenuChromaDefault;
                         spotlightMenuSpecSlider.value = configPage.cfg_spotlightMenuSpecDefault;
+                        spotlightMenuSpeedSlider.value = configPage.cfg_spotlightMenuSpeedDefault;
                     }
                 }
 

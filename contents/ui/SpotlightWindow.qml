@@ -67,6 +67,7 @@ Window {
     property real menuIor: 1.7
     property real menuChroma: 0.3
     property real menuSpec: 0.7
+    property real menuAnimationSpeed: 1
 
     signal favoritesChangeRequested(var ids)
     signal assistantRequested(bool freshConversation)
@@ -2699,6 +2700,27 @@ Window {
                 }
             }
 
+            // Givre de la barre du haut (fermer, agrandir, modèle) : un voile clair,
+            // posé PAR-DESSUS tout le noir (sans masque, donc impossible à
+            // masquer par erreur), le plus clair tout en haut et qui disparaît
+            // vers le bas : la barre est grise en haut puis devient de plus en
+            // plus noire, comme sur iOS.
+            Rectangle {
+                id: topFrost
+
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                height: Math.min(parent.height, 150)
+                radius: compactSurface.radius
+                gradient: Gradient {
+                    GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, 0.30) }
+                    GradientStop { position: 0.35; color: Qt.rgba(1, 1, 1, 0.16) }
+                    GradientStop { position: 0.7; color: Qt.rgba(1, 1, 1, 0.04) }
+                    GradientStop { position: 1.0; color: Qt.rgba(1, 1, 1, 0.0) }
+                }
+            }
+
             // Masque du fondu du haut : transparent en haut de la fenêtre, plein à
             // partir du bas de la barre des boutons.
             Item {
@@ -3306,6 +3328,7 @@ Window {
         id: moreMenu
 
         window: win
+        animationSpeed: win.menuAnimationSpeed
         onActivated: function (entryId) {
             win.handleMoreMenu(entryId);
         }
@@ -3316,6 +3339,7 @@ Window {
         id: contextMenu
 
         window: win
+        animationSpeed: win.menuAnimationSpeed
         onActivated: function (entryId) {
             win.handleContextMenu(entryId);
         }
