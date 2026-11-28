@@ -14,7 +14,9 @@
 #include <QPainterPath>
 #include <QPainterPathStroker>
 #include <QFontMetrics>
+#include <QCloseEvent>
 #include <QHideEvent>
+#include <memory>
 #include <QMouseEvent>
 #include <QPixmap>
 #include <QPoint>
@@ -153,7 +155,7 @@ protected:
     void mouseReleaseEvent(QMouseEvent *event) override
     {
         if (event->button() == Qt::LeftButton && m_menu) {
-            m_menu->hide();
+            m_menu->close();
         }
     }
 
@@ -237,6 +239,20 @@ public:
     void setAnimated(bool animated)
     {
         m_animated = animated;
+    }
+
+    // Ferme tout de suite, sans animation (avant d'ouvrir un autre menu).
+    void hideNow()
+    {
+        if (m_animation) {
+            m_animation->stop();
+        }
+        if (m_closeAnimation) {
+            m_closeAnimation->stop();
+        }
+        m_closing = false;
+        m_pendingRelease.reset();
+        hide();
     }
 
     // Fond plein (menus ouverts depuis un bouton) : sombre et presque opaque,
@@ -392,11 +408,50 @@ protected:
         QTimer::singleShot(250, this, [this]() { applyShape(); });
     }
 
+    // Fermeture demandée par le programme (close()) ou par l'en-tête d'un
+    // sous-menu : la forme se réduit jusqu'au bouton (ou à la ligne) d'où elle est
+    // partie, comme à l'ouverture mais à l'envers. Une fermeture venue du
+    // compositeur (clic à côté) est « spontanée » : la fenêtre n'existe déjà plus
+    // pour lui, on ferme sans animation.
+    void closeEvent(QCloseEvent *event) override
+    {
+        if (!event->spontaneous() && m_animated && isVisible() && !m_closing) {
+            event->ignore();
+            startClose();
+            return;
+        }
+        QMenu::closeEvent(event);
+    }
+
+    // Choisir une entrée : le menu se réduit d'abord, puis l'entrée est activée
+    // (le relâchement du bouton est rejoué à la fin de l'animation).
+    void mouseReleaseEvent(QMouseEvent *event) override
+    {
+        if (m_closing) {
+            return;
+        }
+        if (m_animated && event->button() == Qt::LeftButton) {
+            QAction *action = actionAt(event->position().toPoint());
+            if (action && action->isEnabled() && !action->isSeparator()
+                && !action->menu<QMenu *>() && !qobject_cast<QWidgetAction *>(action)) {
+                m_pendingRelease.reset(static_cast<QMouseEvent *>(event->clone()));
+                startClose();
+                return;
+            }
+        }
+        QMenu::mouseReleaseEvent(event);
+    }
+
     void hideEvent(QHideEvent *event) override
     {
         if (m_animation) {
             m_animation->stop();
         }
+        if (m_closeAnimation) {
+            m_closeAnimation->stop();
+        }
+        m_closing = false;
+        m_pendingRelease.reset();
         m_animating = false;
         m_snapshot = QPixmap();
         QMenu::hideEvent(event);
@@ -589,6 +644,7 @@ private:
                         update();
                     });
             connect(m_animation, &QVariantAnimation::finished, this, [this]() {
+                m_progress = 1;
                 m_animating = false;
                 m_snapshot = QPixmap();
                 applyShape();
@@ -597,6 +653,57 @@ private:
         }
         m_animation->stop();
         m_animation->start();
+    }
+
+    void startClose()
+    {
+        m_closing = true;
+        if (m_animation) {
+            m_animation->stop();
+        }
+        captureSnapshot();
+        m_animating = true;
+        if (!m_closeAnimation) {
+            m_closeAnimation = new QVariantAnimation(this);
+            m_closeAnimation->setEasingCurve(QEasingCurve::Linear);
+            connect(m_closeAnimation, &QVariantAnimation::valueChanged, this,
+                    [this](const QVariant &value) {
+                        if (!m_closing) {
+                            return;
+                        }
+                        m_progress = value.toReal();
+                        if ((++m_frame & 1) == 0) {
+                            applyShape();
+                        }
+                        update();
+                    });
+            connect(m_closeAnimation, &QVariantAnimation::finished, this, [this]() {
+                finishClose();
+            });
+        }
+        m_closeAnimation->stop();
+        m_closeAnimation->setStartValue(m_progress);
+        m_closeAnimation->setEndValue(0.0);
+        m_closeAnimation->setDuration(230);
+        m_closeAnimation->start();
+    }
+
+    void finishClose()
+    {
+        m_closing = false;
+        if (m_pendingRelease) {
+            std::unique_ptr<QMouseEvent> event = std::move(m_pendingRelease);
+            // Le menu reste dessiné « réduit » (rien) jusqu'à ce que l'entrée
+            // l'ait fermé pour de bon.
+            QMenu::mouseReleaseEvent(event.get());
+            if (isVisible()) {
+                m_animating = false;
+                m_progress = 1;
+                update();
+            }
+            return;
+        }
+        hideNow();
     }
 
     // « Photo » du contenu du menu (entrées et séparateurs, sans fond), prise une
@@ -638,6 +745,9 @@ private:
     TailSide m_side;
     GlassTheme m_theme;
     QVariantAnimation *m_animation = nullptr;
+    QVariantAnimation *m_closeAnimation = nullptr;
+    std::unique_ptr<QMouseEvent> m_pendingRelease;
+    bool m_closing = false;
     QPixmap m_snapshot;
     QPointF m_originFraction{0, 0};
     QSizeF m_buttonSize;
@@ -719,9 +829,6 @@ void DockMenu::addItems(QMenu *menu, const QVariantList &items)
             subMenu->setAnimated(m_animated);
             if (m_animated) {
                 subMenu->setCornerRadius(20);
-                // Un gris un peu plus clair que le menu : il se détache de lui
-                // quand il le recouvre.
-                subMenu->setFillColor(QColor(62, 62, 66, 232));
             }
             subMenu->setTitle(text);
             subMenu->setIcon(icon);
@@ -745,6 +852,21 @@ void DockMenu::addItems(QMenu *menu, const QVariantList &items)
                     const QRect row = menu->actionGeometry(subMenu->menuAction());
                     subMenu->setMinimumWidth(parentWidth);
                     subMenu->setDesiredPosition(menu->pos() + QPoint(0, drop));
+                    // Sous Wayland, Qt devine mal la position d'un sous-menu (il le
+                    // met à côté). Comme pour le menu principal, on décrit le
+                    // positionneur : point d'ancrage DANS la fenêtre du menu parent
+                    // (son bord gauche, 34 px plus bas), le sous-menu s'étend vers
+                    // le bas et la droite à partir de ce point.
+                    QWindow *handle = subMenu->windowHandle();
+                    handle->setProperty("_q_waylandPopupAnchorRect",
+                                        QRect(QPoint(0, drop), QSize(1, 1)));
+                    handle->setProperty("_q_waylandPopupAnchor",
+                                        QVariant::fromValue(Qt::Edges(Qt::TopEdge | Qt::LeftEdge)));
+                    handle->setProperty("_q_waylandPopupGravity",
+                                        QVariant::fromValue(Qt::Edges(Qt::BottomEdge | Qt::RightEdge)));
+                    // slide_x = 1, slide_y = 2
+                    handle->setProperty("_q_waylandPopupConstraintAdjustment", uint(1 | 2));
+                    handle->setProperty("_q_waylandPopupOffset", QPoint(0, 0));
                     subMenu->setRevealStartRect(QRectF(
                         0, row.y() - drop - pad, parentWidth - 2 * pad,
                         row.isNull() ? 30 : row.height()));
@@ -786,7 +908,14 @@ bool DockMenu::popup(QWindow *parentWindow, qreal x, qreal y,
         return false;
     }
 
-    close();
+    // Le menu précédent disparaît tout de suite (pas d'animation de fermeture).
+    if (m_menu) {
+        if (BubbleMenu *previous = dynamic_cast<BubbleMenu *>(m_menu.data())) {
+            previous->hideNow();
+        } else {
+            m_menu->hide();
+        }
+    }
 
     BubbleMenu *bubbleMenu = nullptr;
     BubbleMenu *shapedMenu = nullptr;
@@ -816,12 +945,10 @@ bool DockMenu::popup(QWindow *parentWindow, qreal x, qreal y,
     // Trace dans le journal (journalctl --user -b | grep "macOS Dock") : permet de
     // vérifier que cette version du module natif est bien celle qui tourne.
     qInfo().noquote() << "macOS Dock: native menu, animated from button =" << m_animated
-                      << "(module 61)";
+                      << "(module 62)";
     if (m_animated) {
+        // Même fond que les menus de KDE (verre + flou de KWin).
         shapedMenu->setCornerRadius(20);
-        // Fond sombre presque opaque : le bouton d'où le menu part ne doit pas se
-        // voir à travers.
-        shapedMenu->setFillColor(QColor(28, 28, 30, 240));
     }
     if (!bubble) {
         // La goutte part du point où le menu a été demandé.
@@ -953,6 +1080,6 @@ bool DockMenu::popup(QWindow *parentWindow, qreal x, qreal y,
 void DockMenu::close()
 {
     if (m_menu) {
-        m_menu->hide();
+        m_menu->close();
     }
 }

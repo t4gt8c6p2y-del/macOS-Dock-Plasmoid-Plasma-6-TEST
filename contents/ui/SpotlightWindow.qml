@@ -2566,11 +2566,32 @@ Window {
             y: finalY
 
             // Teinte de secours : avant que le verre soit prêt.
+            // Fond de secours (verre indisponible) : lui aussi plus clair en haut,
+            // derrière la barre des boutons, et de plus en plus noir en descendant.
             Rectangle {
+                id: compactFallback
+
                 anchors.fill: parent
                 radius: compactSurface.radius
-                color: Qt.rgba(0.02, 0.022, 0.035, 0.92)
                 visible: compactGlass.gpuBroken || !compactGlass.ready
+                gradient: Gradient {
+                    GradientStop {
+                        position: 0.0
+                        color: Qt.rgba(0.02, 0.022, 0.035, 0.30)
+                    }
+                    GradientStop {
+                        position: Math.min(0.45, 60 / Math.max(1, compactFallback.height))
+                        color: Qt.rgba(0.02, 0.022, 0.035, 0.62)
+                    }
+                    GradientStop {
+                        position: Math.min(0.9, 120 / Math.max(1, compactFallback.height))
+                        color: Qt.rgba(0.02, 0.022, 0.035, 0.92)
+                    }
+                    GradientStop {
+                        position: 1.0
+                        color: Qt.rgba(0.02, 0.022, 0.035, 0.92)
+                    }
+                }
             }
 
             GlassLayer {
