@@ -45,6 +45,12 @@ Window {
     readonly property color glyphColor: lightMode ? Qt.rgba(0, 0, 0, 0.66) : Qt.rgba(1, 1, 1, 0.88)
     readonly property color fillSoft: lightMode ? Qt.rgba(0, 0, 0, 0.07) : Qt.rgba(1, 1, 1, 0.10)
     readonly property color fillHover: lightMode ? Qt.rgba(0, 0, 0, 0.13) : Qt.rgba(1, 1, 1, 0.20)
+    // Boutons ronds de la barre du haut : verre gris translucide avec un liseré
+    // lumineux en haut et en bas (voir GlassRing).
+    readonly property color glassButton: lightMode ? Qt.rgba(0, 0, 0, 0.05) : Qt.rgba(0.62, 0.62, 0.66, 0.17)
+    readonly property color glassButtonHover: lightMode ? Qt.rgba(0, 0, 0, 0.11) : Qt.rgba(0.62, 0.62, 0.66, 0.30)
+    readonly property color glassRim: lightMode ? "black" : "white"
+    readonly property real glassRimStrength: lightMode ? 0.28 : 1
     readonly property color cardFill: lightMode ? Qt.rgba(1, 1, 1, 0.66) : "#050506"
     readonly property color cardHoverFill: lightMode ? Qt.rgba(1, 1, 1, 0.85) : "#0F0F11"
     readonly property color cardSelectedFill: lightMode ? "#FFFFFF" : "#1B1B1E"
@@ -832,7 +838,13 @@ Window {
                 width: 32
                 height: 32
                 radius: 16
-                color: toggleMouse.containsMouse ? win.fillHover : win.fillSoft
+                color: toggleMouse.containsMouse ? win.glassButtonHover : win.glassButton
+
+                GlassRing {
+                    z: 5
+                    rim: win.glassRim
+                    strength: win.glassRimStrength
+                }
 
                 // Logo « liste » (affiché quand les discussions sont en cartes).
                 Column {
@@ -902,8 +914,14 @@ Window {
                 anchors.verticalCenter: parent.verticalCenter
                 width: 32
                 height: 32
-                radius: 10
-                color: composeMouse.containsMouse ? win.fillHover : win.fillSoft
+                radius: 16
+                color: composeMouse.containsMouse ? win.glassButtonHover : win.glassButton
+
+                GlassRing {
+                    z: 5
+                    rim: win.glassRim
+                    strength: win.glassRimStrength
+                }
 
                 SpotlightGlyph {
                     anchors.centerIn: parent
@@ -957,7 +975,13 @@ Window {
                 height: 30
                 width: chipRow.implicitWidth + 24
                 radius: 15
-                color: chipMouse.containsMouse || menu.opened ? win.fillHover : win.fillSoft
+                color: chipMouse.containsMouse || menu.opened ? win.glassButtonHover : win.glassButton
+
+                GlassRing {
+                    z: 5
+                    rim: win.glassRim
+                    strength: win.glassRimStrength
+                }
 
                 Row {
                     id: chipRow

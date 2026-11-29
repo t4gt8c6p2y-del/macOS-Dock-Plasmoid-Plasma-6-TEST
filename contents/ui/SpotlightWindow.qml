@@ -2799,7 +2799,7 @@ Window {
                 width: 38
                 height: 38
                 radius: 19
-                color: Qt.rgba(0.72, 0.72, 0.76, closeMouse.containsMouse ? 0.40 : 0.27)
+                color: Qt.rgba(0.62, 0.62, 0.66, closeMouse.containsMouse ? 0.30 : 0.17)
 
                 SpotlightGlyph {
                     anchors.centerIn: parent
@@ -2807,6 +2807,9 @@ Window {
                     size: 15
                     lineWidth: 2.2
                     color: "white"
+                }
+
+                GlassRing {
                 }
 
                 MouseArea {
@@ -2829,7 +2832,7 @@ Window {
                 width: 38
                 height: 38
                 radius: 19
-                color: Qt.rgba(0.72, 0.72, 0.76, expandMouse.containsMouse ? 0.40 : 0.27)
+                color: Qt.rgba(0.62, 0.62, 0.66, expandMouse.containsMouse ? 0.30 : 0.17)
 
                 SpotlightGlyph {
                     anchors.centerIn: parent
@@ -2837,6 +2840,9 @@ Window {
                     size: 16
                     lineWidth: 2
                     color: "white"
+                }
+
+                GlassRing {
                 }
 
                 MouseArea {
@@ -2870,8 +2876,11 @@ Window {
                 width: Math.min(chipRow.implicitWidth + 24,
                     Math.max(60, parent.width - 2 * (16 + 38 + 12)))
                 radius: 15
-                color: Qt.rgba(0.72, 0.72, 0.76, chipMouse.containsMouse
-                    || (moreMenu.opened && win.modelMenuShown) ? 0.40 : 0.27)
+                color: Qt.rgba(0.62, 0.62, 0.66, chipMouse.containsMouse
+                    || (moreMenu.opened && win.modelMenuShown) ? 0.30 : 0.17)
+
+                GlassRing {
+                }
 
                 Row {
                     id: chipRow
