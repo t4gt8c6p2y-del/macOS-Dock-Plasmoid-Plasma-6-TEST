@@ -15,6 +15,9 @@ ListView {
     // Marge au-dessus du premier message : permet de faire défiler le texte SOUS une
     // barre superposée (fenêtre de conversation compacte) au lieu de le couper net.
     property real topInset: 8
+    // Marge sous le dernier message : permet de faire défiler le texte SOUS la
+    // zone de saisie (verre transparent) au lieu de le couper au-dessus.
+    property real bottomInset: 8
     property color accent: "#0A84FF"
     // Fond clair (app Siri IA) : textes foncés au lieu de textes clairs.
     property bool light: false
@@ -131,7 +134,7 @@ ListView {
     leftMargin: compact ? 4 : 8
     rightMargin: compact ? 4 : 8
     topMargin: topInset
-    bottomMargin: 8
+    bottomMargin: bottomInset
 
     // Réponses qui s'écrivent progressivement (mot par mot).
     property bool animateAnswers: true
@@ -174,7 +177,7 @@ ListView {
 
     Text {
         anchors.centerIn: parent
-        anchors.verticalCenterOffset: (view.topInset - 8) / 2
+        anchors.verticalCenterOffset: (view.topInset - view.bottomInset) / 2
         visible: view.count === 0 && !view.busy
         width: parent.width - 48
         horizontalAlignment: Text.AlignHCenter

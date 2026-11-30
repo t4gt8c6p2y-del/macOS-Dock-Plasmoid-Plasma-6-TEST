@@ -2590,7 +2590,7 @@ Window {
                     }
                     GradientStop {
                         position: 1.0
-                        color: Qt.rgba(0.02, 0.022, 0.035, 0.92)
+                        color: Qt.rgba(0.02, 0.022, 0.035, 0.45)
                     }
                 }
             }
@@ -2649,6 +2649,16 @@ Window {
                     maskSpreadAtMin: 1.0
                 }
 
+                // Le voile et le noir en diagonale sont atténués en haut (barre des
+                // boutons) et en bas (zone de saisie, transparente).
+                Item {
+                    anchors.fill: parent
+                    layer.enabled: true
+                    layer.effect: MultiEffect {
+                        maskEnabled: true
+                        maskSource: darkTopFade
+                    }
+
                 // Voile noir qui s'épaissit en descendant : la barre des boutons
                 // (fermer, agrandir, modèle) laisse voir le fond (verre clair),
                 // puis le noir monte peu à peu, comme sur iOS.
@@ -2675,15 +2685,6 @@ Window {
                         }
                     }
                 }
-
-                // Le noir en diagonale est lui aussi atténué en haut.
-                Item {
-                    anchors.fill: parent
-                    layer.enabled: true
-                    layer.effect: MultiEffect {
-                        maskEnabled: true
-                        maskSource: darkTopFade
-                    }
 
                     Rectangle {
                         width: darkLayer.width + darkLayer.height
@@ -2726,8 +2727,22 @@ Window {
                     x: 0
                     y: 78
                     width: parent.width
-                    height: parent.height - 78
+                    height: Math.max(0, parent.height - 78 - 130)
                     color: "black"
+                }
+
+                // Bas de la fenêtre : le noir s'efface autour de la zone de saisie,
+                // qui laisse voir le verre (et le texte qui défile derrière).
+                Rectangle {
+                    x: 0
+                    y: Math.max(78, parent.height - 130)
+                    width: parent.width
+                    height: Math.min(130, Math.max(0, parent.height - 78))
+                    gradient: Gradient {
+                        GradientStop { position: 0.0; color: Qt.rgba(0, 0, 0, 1) }
+                        GradientStop { position: 0.5; color: Qt.rgba(0, 0, 0, 0.45) }
+                        GradientStop { position: 1.0; color: Qt.rgba(0, 0, 0, 0.08) }
+                    }
                 }
             }
 
@@ -2801,6 +2816,10 @@ Window {
                 radius: 19
                 color: Qt.rgba(0.62, 0.62, 0.66, closeMouse.containsMouse ? 0.30 : 0.17)
 
+                LiquidLens {
+                    scene: compactTranscript
+                }
+
                 SpotlightGlyph {
                     anchors.centerIn: parent
                     kind: "close"
@@ -2833,6 +2852,10 @@ Window {
                 height: 38
                 radius: 19
                 color: Qt.rgba(0.62, 0.62, 0.66, expandMouse.containsMouse ? 0.30 : 0.17)
+
+                LiquidLens {
+                    scene: compactTranscript
+                }
 
                 SpotlightGlyph {
                     anchors.centerIn: parent
@@ -2878,6 +2901,10 @@ Window {
                 radius: 15
                 color: Qt.rgba(0.62, 0.62, 0.66, chipMouse.containsMouse
                     || (moreMenu.opened && win.modelMenuShown) ? 0.30 : 0.17)
+
+                LiquidLens {
+                    scene: compactTranscript
+                }
 
                 GlassRing {
                 }
@@ -2926,18 +2953,26 @@ Window {
             }
 
             ChatTranscript {
+                id: compactTranscript
+
                 opacity: win.compactContentOpacity
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.top: parent.top
-                anchors.bottom: attachStrip.top
+                anchors.bottom: parent.bottom
                 // Le texte commence sous la barre mais défile jusqu'en haut : il
                 // s'estompe dans le fondu noir (topFadeOverlay), sans coupure.
                 anchors.topMargin: 0
                 topInset: 74
                 anchors.leftMargin: 18
                 anchors.rightMargin: 18
-                anchors.bottomMargin: 8
+                // Le texte défile jusque sous la zone de saisie (verre) : le dernier
+                // message s'arrête juste au-dessus des fichiers, des prompts et de
+                // la barre de saisie.
+                anchors.bottomMargin: 0
+                bottomInset: compactSurface.height
+                    - Math.min(inputRow.y, promptBar.shown ? promptBar.y : inputRow.y,
+                        attachStrip.shown ? attachStrip.y : inputRow.y) + 8
                 compact: true
                 userColor: Qt.rgba(1, 1, 1, 0.16)
                 emptyText: i18n("How can I help?")
@@ -2975,6 +3010,25 @@ Window {
                     GradientStop { position: 0.35; color: Qt.rgba(0, 0, 0, 0.86) }
                     GradientStop { position: 0.74; color: Qt.rgba(0, 0, 0, 0.22) }
                     GradientStop { position: 1.0; color: Qt.rgba(0, 0, 0, 0.0) }
+                }
+            }
+
+            // Léger assombrissement du bas : le texte qui défile sous la barre de
+            // saisie reste lisible derrière les pastilles, sans cacher le verre.
+            Rectangle {
+                id: bottomFadeOverlay
+
+                z: 1
+                opacity: win.compactContentOpacity
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                height: Math.min(parent.height - 80, 150)
+                radius: compactSurface.radius
+                gradient: Gradient {
+                    GradientStop { position: 0.0; color: Qt.rgba(0, 0, 0, 0.0) }
+                    GradientStop { position: 0.6; color: Qt.rgba(0, 0, 0, 0.22) }
+                    GradientStop { position: 1.0; color: Qt.rgba(0, 0, 0, 0.34) }
                 }
             }
 
@@ -3077,7 +3131,11 @@ Window {
                     width: 44
                     height: 44
                     radius: 22
-                    color: Qt.rgba(1, 1, 1, plusMouse.containsMouse || moreMenu.opened ? 0.24 : 0.14)
+                    color: Qt.rgba(0.62, 0.62, 0.66, plusMouse.containsMouse || moreMenu.opened ? 0.30 : 0.17)
+
+                    LiquidLens {
+                        scene: compactTranscript
+                    }
 
                     SpotlightGlyph {
                         anchors.centerIn: parent
@@ -3085,6 +3143,9 @@ Window {
                         size: 20
                         lineWidth: 2
                         color: "white"
+                    }
+
+                    GlassRing {
                     }
 
                     MouseArea {
@@ -3118,9 +3179,21 @@ Window {
                     anchors.verticalCenter: parent.verticalCenter
                     height: 44
                     radius: 22
-                    color: Qt.rgba(1, 1, 1, 0.12)
-                    border.width: 1
-                    border.color: Qt.rgba(1, 1, 1, aiField.activeFocus ? 0.22 : 0.1)
+                    // Verre transparent : le texte qui défile derrière est flouté puis
+                    // déformé sur les bords (LiquidLens), sous une légère teinte.
+                    color: Qt.rgba(0.62, 0.62, 0.66, aiField.activeFocus ? 0.20 : 0.14)
+
+                    LiquidLens {
+                        scene: compactTranscript
+                        blur: 0.45
+                        thickness: 15
+                        strength: 1.0
+                        gain: 0.9
+                    }
+
+                    GlassRing {
+                        strength: aiField.activeFocus ? 1.7 : 1
+                    }
 
                     TextInput {
                         id: aiField
