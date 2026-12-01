@@ -159,12 +159,22 @@ ListView {
     }
     onMovementStarted: stickToEnd = false
 
+    // Va tout en bas du fil. positionViewAtEnd() aligne le bas du dernier message
+    // sur le bord de la vue et ignore la marge du bas : avec la zone de saisie
+    // transparente, le message resterait caché dessous. On ajoute donc la marge.
+    function scrollToEnd() {
+        view.positionViewAtEnd();
+        var last = view.originY + view.contentHeight + view.bottomMargin - view.height;
+        var first = view.originY - view.topMargin;
+        view.contentY = Math.max(first, last);
+    }
+
     Timer {
         id: followTimer
 
         interval: 16
         repeat: false
-        onTriggered: view.positionViewAtEnd()
+        onTriggered: view.scrollToEnd()
     }
 
     Timer {
@@ -172,7 +182,7 @@ ListView {
 
         interval: 30
         repeat: false
-        onTriggered: view.positionViewAtEnd()
+        onTriggered: view.scrollToEnd()
     }
 
     Text {

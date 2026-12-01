@@ -13,6 +13,8 @@ Canvas {
     property color rim: "white"
     // Intensité globale (1 = normale).
     property real strength: 1
+    // Rayon des coins (-1 : tout rond, la moitié du plus petit côté).
+    property real radius: -1
 
     anchors.fill: parent
     antialiasing: true
@@ -21,6 +23,7 @@ Canvas {
     onHeightChanged: requestPaint()
     onRimChanged: requestPaint()
     onStrengthChanged: requestPaint()
+    onRadiusChanged: requestPaint()
 
     onPaint: {
         var ctx = getContext("2d");
@@ -35,7 +38,8 @@ Canvas {
         var y = line / 2;
         var rw = w - line;
         var rh = h - line;
-        var r = Math.min(rw, rh) / 2;
+        var r = ring.radius >= 0 ? Math.min(ring.radius, Math.min(rw, rh) / 2)
+            : Math.min(rw, rh) / 2;
         var k = ring.strength;
         var cr = rim.r, cg = rim.g, cb = rim.b;
         var gradient = ctx.createLinearGradient(0, 0, 0, h);

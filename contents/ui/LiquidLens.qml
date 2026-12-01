@@ -27,6 +27,8 @@ Item {
     property real blur: 0
     // Opacité de la copie déformée (le texte vu à travers le verre).
     property real gain: 0.8
+    // Rayon des coins (-1 : bouton tout rond, la moitié du plus petit côté).
+    property real radius: -1
     // Faux : la copie n'est plus mise à jour (bouton caché).
     property bool live: true
 
@@ -109,7 +111,9 @@ Item {
         property var source: blurred
         property vector2d regionSize: Qt.vector2d(width, height)
         property vector2d dockSize: Qt.vector2d(lens.width, lens.height)
-        property real cornerRadius: Math.min(lens.width, lens.height) / 2
+        property real cornerRadius: lens.radius >= 0
+            ? Math.min(lens.radius, Math.min(lens.width, lens.height) / 2)
+            : Math.min(lens.width, lens.height) / 2
         property real thickness: lens.thickness
         property real strength: lens.strength
         property real dispersion: lens.dispersion

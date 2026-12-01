@@ -759,6 +759,8 @@ Window {
         Item {
             id: titleBar
 
+            // Au-dessus du fil de la conversation, qui défile sous cette barre.
+            z: 10
             x: 0
             y: 0
             width: parent.width
@@ -1612,10 +1614,18 @@ Window {
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.top: parent.top
-                anchors.bottom: attachStrip.top
+                anchors.bottom: parent.bottom
                 anchors.leftMargin: 20
                 anchors.rightMargin: 20
-                anchors.bottomMargin: 8
+                // Le fil défile sous la barre du haut (fondu) et sous la zone de
+                // saisie (verre transparent) ; le dernier message s'arrête juste
+                // au-dessus des fichiers, des prompts et de la barre de saisie.
+                anchors.topMargin: -win.titleBarHeight
+                anchors.bottomMargin: 0
+                topInset: win.titleBarHeight + 10
+                bottomInset: conversationPane.height
+                    - Math.min(inputBar.y, promptBar.shown ? promptBar.y : inputBar.y,
+                        attachStrip.shown ? attachStrip.y : inputBar.y) + 8
                 accent: win.accent
                 messages: win.chat ? win.chat.currentMessages : []
                 busy: win.chat ? win.chat.currentBusy : false
@@ -1630,6 +1640,40 @@ Window {
                 }
                 onImageClicked: function (path) {
                     imageViewer.show(path);
+                }
+            }
+
+            // Haut : le texte passe sous la barre des boutons et s'efface dans la
+            // couleur du fond, de plus en plus sombre (clair en mode clair) en
+            // montant, comme dans la fenêtre du Spotlight.
+            Rectangle {
+                z: 1
+                anchors.left: parent.left
+                anchors.right: parent.right
+                y: -win.titleBarHeight
+                height: win.titleBarHeight + 56
+                radius: frame.radius
+                gradient: Gradient {
+                    GradientStop { position: 0.0; color: Qt.rgba(win.paneColor.r, win.paneColor.g, win.paneColor.b, 0.97) }
+                    GradientStop { position: 0.4; color: Qt.rgba(win.paneColor.r, win.paneColor.g, win.paneColor.b, 0.88) }
+                    GradientStop { position: 0.75; color: Qt.rgba(win.paneColor.r, win.paneColor.g, win.paneColor.b, 0.25) }
+                    GradientStop { position: 1.0; color: Qt.rgba(win.paneColor.r, win.paneColor.g, win.paneColor.b, 0.0) }
+                }
+            }
+
+            // Bas : léger voile pour que le texte qui défile sous la barre de
+            // saisie (transparente) reste lisible derrière les pastilles.
+            Rectangle {
+                z: 1
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                height: Math.min(parent.height - 80, 150)
+                radius: frame.radius
+                gradient: Gradient {
+                    GradientStop { position: 0.0; color: Qt.rgba(win.paneColor.r, win.paneColor.g, win.paneColor.b, 0.0) }
+                    GradientStop { position: 0.6; color: Qt.rgba(win.paneColor.r, win.paneColor.g, win.paneColor.b, 0.3) }
+                    GradientStop { position: 1.0; color: Qt.rgba(win.paneColor.r, win.paneColor.g, win.paneColor.b, 0.5) }
                 }
             }
 
@@ -1715,6 +1759,7 @@ Window {
 
                 diameter: 40
                 glyph: "plus"
+                lensScene: transcript
                 active: !!win.chat && win.chat.attachments.length > 0
                 anchors.left: parent.left
                 anchors.leftMargin: 20
@@ -1735,9 +1780,25 @@ Window {
                 anchors.bottomMargin: 18
                 height: Math.max(48, Math.min(150, input.contentHeight + 24))
                 radius: Math.min(24, height / 2)
-                color: win.inputFill
-                border.width: 1
-                border.color: input.activeFocus ? win.inputBorderFocus : win.inputBorder
+                // Verre transparent : le texte qui défile derrière est flouté puis
+                // déformé sur les bords (LiquidLens), avec un liseré fin.
+                color: win.lightMode ? Qt.rgba(0, 0, 0, input.activeFocus ? 0.07 : 0.05)
+                    : Qt.rgba(0.62, 0.62, 0.66, input.activeFocus ? 0.20 : 0.14)
+
+                LiquidLens {
+                    scene: transcript
+                    radius: inputBar.radius
+                    blur: 0.45
+                    thickness: 15
+                    strength: 1.0
+                    gain: 0.9
+                }
+
+                GlassRing {
+                    radius: inputBar.radius
+                    rim: win.glassRim
+                    strength: (win.glassRimStrength) * (input.activeFocus ? 1.7 : 1)
+                }
 
                 // Bouton à gauche : forcer la recherche web (Gemini seulement).
                 Row {
@@ -1871,13 +1932,29 @@ Window {
         property string glyph: ""
         property bool active: false
         property real diameter: 30
+        // Si renseigné : le bouton est un verre (lentille + liseré) devant ce fil.
+        property Item lensScene: null
 
         signal clicked()
 
         width: diameter
         height: diameter
         radius: diameter / 2
-        color: active ? win.accent : (toolMouse.containsMouse ? win.fillHover : win.fillSoft)
+        color: active ? win.accent
+            : (tool.lensScene !== null
+                ? (toolMouse.containsMouse ? win.glassButtonHover : win.glassButton)
+                : (toolMouse.containsMouse ? win.fillHover : win.fillSoft))
+
+        LiquidLens {
+            visible: tool.lensScene !== null
+            scene: tool.lensScene
+        }
+
+        GlassRing {
+            visible: tool.lensScene !== null
+            rim: win.glassRim
+            strength: win.glassRimStrength
+        }
 
         SpotlightGlyph {
             anchors.centerIn: parent
