@@ -68,6 +68,12 @@ Window {
     property real menuChroma: 0.3
     property real menuSpec: 0.7
     property real menuAnimationSpeed: 1
+    // Flou du Liquid Glass des barres et des boutons, comme la barre de recherche
+    // de l'application Réglages : 0 = clair, 1 = dépoli (rayon = 9 px × valeur).
+    property real uiGlassBlur: 0.12
+    readonly property real uiBlurPx: Math.max(0, uiGlassBlur) * 9
+    // Même flou pour les lentilles (LiquidLens : 0..1, 1 = 24 pixels).
+    readonly property real lensBlur: Math.min(1, uiBlurPx / 24)
 
     signal favoritesChangeRequested(var ids)
     signal assistantRequested(bool freshConversation)
@@ -1446,10 +1452,10 @@ Window {
     // Fond de la barre : ce qui est derrière (fond d'écran ET fenêtres, en
     // direct) est flouté et assombri ; le noir du haut est posé par-dessus.
     readonly property var barBackdropCfg: Object.assign({}, barGlassCfg, {
-        // Flou au maximum, appliqué deux fois : on ne doit plus deviner ce qu'il
-        // y a derrière, seulement ses couleurs et ses grandes formes.
-        "blur": 64,
-        "doubleBlur": true,
+        // Le même flou léger que la barre de recherche de l'application Réglages
+        // (Liquid Glass presque clair), une seule fois.
+        "blur": uiBlurPx,
+        "doubleBlur": false,
         "strength": 0,
         "ringWidth": 0,
         "ringStrength": 0,
@@ -2862,6 +2868,7 @@ Window {
 
                 LiquidLens {
                     scene: compactTranscript
+                    blur: win.lensBlur
                 }
 
                 SpotlightGlyph {
@@ -2899,6 +2906,7 @@ Window {
 
                 LiquidLens {
                     scene: compactTranscript
+                    blur: win.lensBlur
                 }
 
                 SpotlightGlyph {
@@ -2948,6 +2956,7 @@ Window {
 
                 LiquidLens {
                     scene: compactTranscript
+                    blur: win.lensBlur
                 }
 
                 GlassRing {
@@ -3187,6 +3196,7 @@ Window {
 
                     LiquidLens {
                         scene: compactTranscript
+                        blur: win.lensBlur
                     }
 
                     SpotlightGlyph {
@@ -3237,7 +3247,7 @@ Window {
 
                     LiquidLens {
                         scene: compactTranscript
-                        blur: 0.45
+                        blur: win.lensBlur
                         thickness: 15
                         strength: 1.0
                         gain: 0.9

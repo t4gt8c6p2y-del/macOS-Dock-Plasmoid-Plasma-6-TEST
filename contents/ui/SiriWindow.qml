@@ -34,6 +34,11 @@ Window {
     // Barre latérale : discussions en liste (vrai) ou en cartes (faux).
     property bool listMode: false
     property real menuAnimationSpeed: 1
+    // Flou du Liquid Glass des barres et des boutons, comme la barre de recherche
+    // de l'application Réglages : 0 = clair, 1 = dépoli (rayon = 9 px × valeur).
+    property real uiGlassBlur: 0.12
+    // Même flou pour les lentilles (LiquidLens et recherche : 0..1, 1 = 24 pixels).
+    readonly property real lensBlur: Math.min(1, Math.max(0, uiGlassBlur) * 9 / 24)
 
     readonly property color accent: "#0A84FF"
     // --- Palette (sombre ou claire) ---
@@ -897,7 +902,8 @@ Window {
                     visible: win.listMode
                     anchors.centerIn: parent
                     columns: 2
-                    spacing: 3
+                    // Carrés rapprochés (ils étaient trop écartés).
+                    spacing: 1.5
 
                     Repeater {
                         model: 4
@@ -1378,8 +1384,8 @@ Window {
                     height: searchBox.height + 2 * searchBox.lens
                     source: searchBackdrop
                     autoPaddingEnabled: false
-                    blurEnabled: true
-                    blur: 0.55
+                    blurEnabled: win.lensBlur > 0
+                    blur: win.lensBlur
                     blurMax: 24
                     saturation: win.lightMode ? 0.3 : 0.15
                     layer.enabled: true
@@ -1808,7 +1814,7 @@ Window {
                 LiquidLens {
                     scene: transcript
                     radius: inputBar.radius
-                    blur: 0.45
+                    blur: win.lensBlur
                     thickness: 15
                     strength: 1.0
                     gain: 0.9
@@ -1968,6 +1974,7 @@ Window {
         LiquidLens {
             visible: tool.lensScene !== null
             scene: tool.lensScene
+            blur: win.lensBlur
         }
 
         GlassRing {

@@ -278,6 +278,16 @@
     <entry name="spotlightMenuSpeed" type="Double">
       <default>1.0</default>
     </entry>
+    <!--
+      Flou du Liquid Glass des barres et des boutons de Spotlight et de Siri IA
+      (barre de recherche, barre de saisie, boutons ronds). Même échelle que le
+      curseur « Transparent ↔ Dépoli » de l'application Réglages
+      (Apparence › Liquid Glass) : 0 = verre clair, 1 = dépoli ; rayon du flou =
+      9 px × valeur. L'application Réglages pourra écrire cette clé.
+    -->
+    <entry name="glassUiBlur" type="Double">
+      <default>0.12</default>
+    </entry>
     <entry name="spotlightIconImage" type="String">
       <default></default>
     </entry>
