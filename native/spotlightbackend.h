@@ -13,6 +13,8 @@
 
 class QProcess;
 class SpotlightBackend;
+// Index des noms de fichiers du dossier personnel (défini dans spotlightbackend.cpp).
+struct FileIndexData;
 
 /**
  * Interface D-Bus propre au Dock : org.macosdock.Spotlight sur /Spotlight.
@@ -124,6 +126,13 @@ public:
     // --- Fichiers ---------------------------------------------------------
     Q_INVOKABLE void searchFiles(const QString &query);
     Q_INVOKABLE void cancelFileSearch();
+    /**
+     * Prépare, en arrière-plan, l'index des noms de fichiers dont la recherche
+     * se sert (elle ne relit plus le disque à chaque frappe). Ne fait rien si
+     * l'index existe et a moins de maxAgeSeconds secondes, ou s'il est déjà en
+     * cours de construction.
+     */
+    Q_INVOKABLE void prepareFileIndex(int maxAgeSeconds);
     Q_INVOKABLE QVariantList recentFiles(int limit) const;
     Q_INVOKABLE bool openPath(const QString &path);
     Q_INVOKABLE void revealPath(const QString &path);
@@ -209,6 +218,12 @@ private:
     void registerOwnService();
     void registerKRunnerService();
     void releaseKRunnerService();
+    // Historique du presse-papiers : interroge Klipper (le démarre s'il ne
+    // tourne pas, puis réessaie) ; attempt compte les essais déjà faits.
+    void queryClipboardHistory(int attempt);
+    // Garde le texte courant du presse-papiers (historique de secours quand
+    // Klipper reste introuvable).
+    void rememberClipboardText();
 
     SpotlightDBusService *m_ownService = nullptr;
     KRunnerCompatService *m_krunnerService = nullptr;
@@ -219,6 +234,16 @@ private:
     QTimer m_retryTimer;
 
     std::shared_ptr<std::atomic<int>> m_fileGeneration;
+    // Index des noms de fichiers (lu et remplacé uniquement par le fil principal ;
+    // les recherches reçoivent leur propre copie du pointeur).
+    std::shared_ptr<const FileIndexData> m_fileIndex;
+    bool m_fileIndexBuilding = false;
+    // Recherche arrivée avant la fin de la première construction de l'index.
+    QString m_pendingFileQuery;
+    // Libère l'index (mémoire) quand le Spotlight n'est plus utilisé.
+    QTimer m_fileIndexIdleTimer;
+    QStringList m_localClipboard;
+    qint64 m_klipperLaunchedAt = 0;
     int m_nextProcessId = 0;
     QHash<int, QProcess *> m_processes;
     QString m_capturePath;

@@ -137,6 +137,18 @@ Window {
         compactUserWidth = 0;
         compactUserHeight = 0;
     }
+
+    // Hauteur de coin à laisser libre au bord d'un contenu coupé par un
+    // rectangle : si ce rectangle est à `distance` px du côté de la fenêtre, il
+    // dépasse de l'arrondi (rayon `radius`) sur cette hauteur (+ 1 px pour le
+    // lissage). 0 quand le rectangle est assez loin du coin pour ne pas dépasser.
+    function cornerClearance(radius, distance) {
+        if (radius <= distance) {
+            return 0;
+        }
+        var across = radius - distance;
+        return Math.ceil(radius - Math.sqrt(Math.max(0, radius * radius - across * across))) + 1;
+    }
     // Plus haut que la capture, mais jamais plus que l'écran ne le permet.
     readonly property real panelMaxHeight:
         Math.max(300, Math.min(550, height - stageTop - barHeight - stageGap - 28))
@@ -231,6 +243,11 @@ Window {
         // de la fois d'avant.
         resetCompactGeometry();
         refreshApps();
+        // L'index des noms de fichiers se prépare en arrière-plan pendant que
+        // l'on regarde les applications : la recherche de fichiers est immédiate.
+        if (backend) {
+            backend.prepareFileIndex(600);
+        }
         aiView = false;
         query = initialText !== undefined ? String(initialText) : "";
         if (chat) {
@@ -501,7 +518,28 @@ Window {
         }
         appsSignature = signature;
         allApps = fresh;
+        rebuildAppSearchData();
         buildSections();
+    }
+
+    // Champs de recherche des applications, normalisés une seule fois (minuscules
+    // sans accents) : la recherche ne refait plus 5 normalisations par application
+    // à chaque frappe. Même ordre que allApps.
+    property var appSearchData: []
+
+    function rebuildAppSearchData() {
+        var data = [];
+        for (var i = 0; i < allApps.length; ++i) {
+            var app = allApps[i];
+            data.push({
+                "name": normalize(app.name),
+                "generic": normalize(app.genericName),
+                "keywords": normalize(app.keywords),
+                "id": normalize(app.desktopId),
+                "comment": normalize(app.comment)
+            });
+        }
+        appSearchData = data;
     }
 
     onFavoritesChanged: buildSections()
@@ -683,8 +721,9 @@ Window {
         return String(text || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
     }
 
-    function scoreApp(app, needle) {
-        var name = normalize(app.name);
+    // fields : champs de l'application déjà normalisés (appSearchData).
+    function scoreApp(fields, needle) {
+        var name = fields.name;
         if (name === needle) {
             return 0;
         }
@@ -697,14 +736,13 @@ Window {
         if (name.indexOf(needle) >= 0) {
             return 3;
         }
-        if (normalize(app.genericName).indexOf(needle) >= 0
-                || normalize(app.keywords).indexOf(needle) >= 0) {
+        if (fields.generic.indexOf(needle) >= 0 || fields.keywords.indexOf(needle) >= 0) {
             return 4;
         }
-        if (normalize(app.desktopId).indexOf(needle) >= 0) {
+        if (fields.id.indexOf(needle) >= 0) {
             return 5;
         }
-        if (normalize(app.comment).indexOf(needle) >= 0) {
+        if (fields.comment.indexOf(needle) >= 0) {
             return 6;
         }
         return -1;
@@ -716,8 +754,11 @@ Window {
             return [];
         }
         var scored = [];
+        if (appSearchData.length !== allApps.length) {
+            rebuildAppSearchData();
+        }
         for (var i = 0; i < allApps.length; ++i) {
-            var score = scoreApp(allApps[i], needle);
+            var score = scoreApp(appSearchData[i], needle);
             if (score >= 0) {
                 scored.push({ "score": score, "app": allApps[i] });
             }
@@ -777,7 +818,7 @@ Window {
         } else {
             if (!clipboardAvailable) {
                 list.push({ "kind": "info",
-                    "text": i18n("Clipboard history is unavailable (Klipper is not running).") });
+                    "text": i18n("Clipboard history is unavailable. Enable “Clipboard” in the system tray settings (Klipper).") });
             } else {
                 var needle = normalize(text);
                 var shown = 0;
@@ -845,7 +886,7 @@ Window {
     Timer {
         id: fileTimer
 
-        interval: 200
+        interval: 70
         repeat: false
         onTriggered: {
             if (win.backend) {
@@ -867,6 +908,9 @@ Window {
             pillsArea.contentX = 0;
         } else if (mode === 2) {
             recentFileList = backend ? backend.recentFiles(20) : [];
+            if (backend) {
+                backend.prepareFileIndex(300);
+            }
             if (query.trim().length >= 2) {
                 fileSearching = true;
                 fileTimer.restart();
@@ -2955,6 +2999,14 @@ Window {
             ChatTranscript {
                 id: compactTranscript
 
+                // Le fil est coupé par un rectangle, à 18 px des côtés : dans les
+                // coins arrondis de la fenêtre, ses quelques premiers et derniers
+                // pixels sortaient de l'arrondi (le texte qui défile y apparaissait
+                // hors de la fenêtre). Le rectangle est donc raccourci de cette
+                // hauteur en haut et en bas ; les marges intérieures (topInset,
+                // bottomInset) sont réduites d'autant : rien ne bouge à l'écran.
+                readonly property real cornerInset: win.cornerClearance(win.compactRadius, 18)
+
                 opacity: win.compactContentOpacity
                 anchors.left: parent.left
                 anchors.right: parent.right
@@ -2962,17 +3014,17 @@ Window {
                 anchors.bottom: parent.bottom
                 // Le texte commence sous la barre mais défile jusqu'en haut : il
                 // s'estompe dans le fondu noir (topFadeOverlay), sans coupure.
-                anchors.topMargin: 0
-                topInset: 74
+                anchors.topMargin: cornerInset
+                topInset: 74 - cornerInset
                 anchors.leftMargin: 18
                 anchors.rightMargin: 18
                 // Le texte défile jusque sous la zone de saisie (verre) : le dernier
                 // message s'arrête juste au-dessus des fichiers, des prompts et de
                 // la barre de saisie.
-                anchors.bottomMargin: 0
+                anchors.bottomMargin: cornerInset
                 bottomInset: compactSurface.height
                     - Math.min(inputRow.y, promptBar.shown ? promptBar.y : inputRow.y,
-                        attachStrip.shown ? attachStrip.y : inputRow.y) + 8
+                        attachStrip.shown ? attachStrip.y : inputRow.y) + 8 - cornerInset
                 compact: true
                 userColor: Qt.rgba(1, 1, 1, 0.16)
                 emptyText: i18n("How can I help?")

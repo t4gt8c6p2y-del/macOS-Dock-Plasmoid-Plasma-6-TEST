@@ -4,6 +4,7 @@
 #include <QCollator>
 #include <QDateTime>
 #include <QDBusConnection>
+#include <QDBusConnectionInterface>
 #include <QDBusMessage>
 #include <QDBusPendingCall>
 #include <QDBusPendingCallWatcher>
@@ -30,17 +31,42 @@
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QSet>
+#include <QSettings>
 #include <QStandardPaths>
 #include <QUrl>
 #include <QXmlStreamReader>
 #include <QtConcurrent/QtConcurrentRun>
 
 #include <algorithm>
+#include <cstddef>
 #include <memory>
+#include <vector>
 
 #include <KApplicationTrader>
 #include <KIO/ApplicationLauncherJob>
 #include <KService>
+
+// Index des noms de fichiers du dossier personnel : la recherche de fichiers le
+// parcourt en mémoire au lieu de relire tout le disque à chaque frappe. Il est
+// construit en arrière-plan (buildFileIndex) puis ne change plus.
+struct FileIndexEntry
+{
+    QString name;
+    // Nom en minuscules et sans accents : c'est lui qui est comparé à la saisie.
+    QString folded;
+    // Dossier qui contient l'élément : indice dans FileIndexData::dirs.
+    qint32 dir = 0;
+    qint32 depth = 0;
+    bool isDirectory = false;
+};
+
+struct FileIndexData
+{
+    // Chemins absolus des dossiers parcourus (le dossier personnel en premier).
+    QStringList dirs;
+    std::vector<FileIndexEntry> entries;
+    qint64 builtAt = 0;
+};
 
 namespace
 {
@@ -142,113 +168,247 @@ QVariantMap fileEntry(const QString &path, bool isDirectory, qint64 modifiedMs)
     return entry;
 }
 
-struct FileHit
+// Minuscules sans accents : « Été » et « ete » se trouvent l'un l'autre.
+QString foldName(const QString &name)
 {
-    QString path;
-    QString lowerName;
-    bool isDirectory = false;
-    qint64 modifiedMs = 0;
-    int rank = 0;
-    int depth = 0;
-};
+    bool plain = true;
+    for (const QChar character : name) {
+        if (character.unicode() >= 0x80) {
+            plain = false;
+            break;
+        }
+    }
+    if (plain) {
+        return name.toLower();
+    }
+    const QString decomposed = name.normalized(QString::NormalizationForm_D);
+    QString folded;
+    folded.reserve(decomposed.size());
+    for (const QChar character : decomposed) {
+        if (!character.isMark()) {
+            folded.append(character.toLower());
+        }
+    }
+    return folded;
+}
 
-// Parcours du dossier personnel : fichiers non cachés dont le nom contient
-// tous les mots recherchés. Limité en temps et en nombre d'entrées ; s'arrête
-// dès que la recherche est remplacée par une plus récente.
-QVariantList walkFiles(const QString &root, const QStringList &tokens,
-                       const std::shared_ptr<std::atomic<int>> &generation, int myGeneration)
+// Parcours du dossier personnel, en largeur (les dossiers proches de la racine
+// d'abord) : garde le nom de chaque fichier ou dossier non caché. Limité en
+// profondeur, en nombre d'entrées et en temps. Tourne en arrière-plan.
+std::shared_ptr<const FileIndexData> buildFileIndex(const QString &root)
 {
     static const QSet<QString> skipped = {
         QStringLiteral("node_modules"), QStringLiteral("__pycache__"),
         QStringLiteral("venv"), QStringLiteral("target"), QStringLiteral("snap"),
         QStringLiteral("Steam"), QStringLiteral("proc"),
+        QStringLiteral("site-packages"), QStringLiteral("dist-packages"),
     };
-    constexpr int maxDepth = 8;
-    constexpr int maxEntries = 250000;
-    constexpr qint64 maxMilliseconds = 2500;
+    constexpr int maxDepth = 9;
+    constexpr std::size_t maxEntries = 300000;
+    constexpr qint64 maxMilliseconds = 20000;
+
+    auto data = std::make_shared<FileIndexData>();
+    data->dirs.append(root);
 
     QElapsedTimer timer;
     timer.start();
-    int visited = 0;
-    QList<FileHit> hits;
-
-    QList<QPair<QString, int>> stack;
-    stack.append({root, 0});
-    while (!stack.isEmpty()) {
-        const auto [directory, depth] = stack.takeLast();
+    // File d'attente des dossiers à lire : (indice dans dirs, profondeur).
+    QList<QPair<int, int>> queue;
+    queue.append(QPair<int, int>(0, 0));
+    bool full = false;
+    for (int head = 0; head < queue.size() && !full; ++head) {
+        const int directoryIndex = queue.at(head).first;
+        const int depth = queue.at(head).second;
+        const QString directory = data->dirs.at(directoryIndex);
         QDirIterator iterator(directory,
                               QDir::AllEntries | QDir::NoDotAndDotDot | QDir::NoSymLinks);
         while (iterator.hasNext()) {
             iterator.next();
-            if ((++visited & 127) == 0) {
-                if (generation->load() != myGeneration) {
-                    return {};
-                }
-                if (visited > maxEntries || timer.elapsed() > maxMilliseconds) {
-                    stack.clear();
-                    break;
-                }
+            if (data->entries.size() >= maxEntries
+                || ((data->entries.size() & 1023) == 0 && timer.elapsed() > maxMilliseconds)) {
+                full = true;
+                break;
             }
             const QFileInfo info = iterator.fileInfo();
             const QString name = info.fileName();
             const bool isDirectory = info.isDir();
-            if (isDirectory && depth < maxDepth && !skipped.contains(name)) {
-                stack.append({info.absoluteFilePath(), depth + 1});
-            }
 
-            const QString lowerName = name.toLower();
-            bool matches = true;
-            for (const QString &token : tokens) {
-                if (!lowerName.contains(token)) {
-                    matches = false;
-                    break;
-                }
+            FileIndexEntry entry;
+            entry.name = name;
+            entry.folded = foldName(name);
+            entry.dir = directoryIndex;
+            entry.depth = depth;
+            entry.isDirectory = isDirectory;
+            data->entries.push_back(std::move(entry));
+
+            if (isDirectory && depth < maxDepth && !skipped.contains(name)) {
+                data->dirs.append(info.absoluteFilePath());
+                queue.append(QPair<int, int>(static_cast<int>(data->dirs.size()) - 1, depth + 1));
             }
-            if (!matches) {
-                continue;
-            }
-            FileHit hit;
-            hit.path = info.absoluteFilePath();
-            hit.lowerName = lowerName;
-            hit.isDirectory = isDirectory;
-            hit.modifiedMs = info.lastModified().toMSecsSinceEpoch();
-            hit.depth = depth;
-            if (lowerName.startsWith(tokens.first())) {
-                hit.rank = 0;
-            } else if (lowerName.contains(QLatin1Char(' ') + tokens.first())
-                       || lowerName.contains(QLatin1Char('_') + tokens.first())
-                       || lowerName.contains(QLatin1Char('-') + tokens.first())
-                       || lowerName.contains(QLatin1Char('.') + tokens.first())) {
-                hit.rank = 1;
-            } else {
-                hit.rank = 2;
-            }
-            hits.append(hit);
-            if (hits.size() >= 600) {
-                stack.clear();
+        }
+    }
+    data->entries.shrink_to_fit();
+    data->builtAt = QDateTime::currentMSecsSinceEpoch();
+    return data;
+}
+
+// Recherche dans l'index : éléments dont le nom contient tous les mots saisis
+// (sans tenir compte des majuscules ni des accents), les meilleurs d'abord :
+// nom qui commence par le premier mot, puis mot entier, puis le reste ; à
+// égalité, le plus proche de la racine, le plus court, l'ordre alphabétique.
+// S'arrête dès que la recherche est remplacée par une plus récente.
+QVariantList searchFileIndex(const FileIndexData &index, const QStringList &tokens,
+                             const std::shared_ptr<std::atomic<int>> &generation, int myGeneration)
+{
+    struct Hit
+    {
+        int entry;
+        int rank;
+    };
+
+    const QString first = tokens.first();
+    const QString afterSpace = QLatin1Char(' ') + first;
+    const QString afterUnderscore = QLatin1Char('_') + first;
+    const QString afterDash = QLatin1Char('-') + first;
+    const QString afterDot = QLatin1Char('.') + first;
+
+    std::vector<Hit> hits;
+    const std::size_t count = index.entries.size();
+    for (std::size_t i = 0; i < count; ++i) {
+        if ((i & 4095) == 0 && generation->load() != myGeneration) {
+            return {};
+        }
+        const FileIndexEntry &entry = index.entries[i];
+        bool matches = true;
+        for (const QString &token : tokens) {
+            if (!entry.folded.contains(token)) {
+                matches = false;
                 break;
             }
         }
+        if (!matches) {
+            continue;
+        }
+        int rank = 2;
+        if (entry.folded.startsWith(first)) {
+            rank = 0;
+        } else if (entry.folded.contains(afterSpace) || entry.folded.contains(afterUnderscore)
+                   || entry.folded.contains(afterDash) || entry.folded.contains(afterDot)) {
+            rank = 1;
+        }
+        hits.push_back({static_cast<int>(i), rank});
     }
 
-    std::sort(hits.begin(), hits.end(), [](const FileHit &a, const FileHit &b) {
+    const auto better = [&index](const Hit &a, const Hit &b) {
         if (a.rank != b.rank) {
             return a.rank < b.rank;
         }
-        if (a.depth != b.depth) {
-            return a.depth < b.depth;
+        const FileIndexEntry &x = index.entries[static_cast<std::size_t>(a.entry)];
+        const FileIndexEntry &y = index.entries[static_cast<std::size_t>(b.entry)];
+        if (x.depth != y.depth) {
+            return x.depth < y.depth;
         }
-        if (a.lowerName.size() != b.lowerName.size()) {
-            return a.lowerName.size() < b.lowerName.size();
+        if (x.folded.size() != y.folded.size()) {
+            return x.folded.size() < y.folded.size();
         }
-        return a.lowerName < b.lowerName;
-    });
+        if (x.folded != y.folded) {
+            return x.folded < y.folded;
+        }
+        return a.entry < b.entry;
+    };
+    // Quelques candidats de plus que les 40 affichés : certains ont pu être
+    // supprimés depuis la construction de l'index.
+    const std::size_t keep = std::min<std::size_t>(hits.size(), 80);
+    std::partial_sort(hits.begin(), hits.begin() + static_cast<std::ptrdiff_t>(keep), hits.end(),
+                      better);
 
     QVariantList results;
-    for (int i = 0; i < hits.size() && i < 40; ++i) {
-        results.append(fileEntry(hits.at(i).path, hits.at(i).isDirectory, hits.at(i).modifiedMs));
+    for (std::size_t i = 0; i < keep && results.size() < 40; ++i) {
+        const FileIndexEntry &entry = index.entries[static_cast<std::size_t>(hits[i].entry)];
+        const QString path = index.dirs.at(entry.dir) + QLatin1Char('/') + entry.name;
+        const QFileInfo info(path);
+        if (!info.exists()) {
+            continue;
+        }
+        results.append(fileEntry(path, info.isDir(), info.lastModified().toMSecsSinceEpoch()));
     }
     return results;
+}
+
+// Dossier des captures d'écran : celui que Spectacle a enregistré dans ses
+// réglages (le nom de la clé change selon les versions), sinon le dossier
+// « Screenshots » des images (ou sa traduction, s'il existe déjà), créé au besoin.
+QString screenshotsFolder()
+{
+    const QString home = QDir::homePath();
+    const QString configPath =
+        QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)
+        + QStringLiteral("/spectaclerc");
+    if (QFileInfo::exists(configPath)) {
+        QSettings settings(configPath, QSettings::IniFormat);
+        const QStringList keys = {
+            QStringLiteral("ImageSave/imageSaveLocation"),
+            QStringLiteral("Save/defaultSaveLocation"),
+            QStringLiteral("General/defaultSaveLocation"),
+            QStringLiteral("General/imageSaveLocation"),
+        };
+        for (const QString &key : keys) {
+            QString value = settings.value(key).toStringList().join(QLatin1Char(',')).trimmed();
+            if (value.startsWith(QLatin1String("file:"))) {
+                value = QUrl(value).toLocalFile();
+            } else if (value.startsWith(QLatin1String("~/"))) {
+                value = home + value.mid(1);
+            }
+            if (value.isEmpty()) {
+                continue;
+            }
+            if (QFileInfo(value).isDir()) {
+                return value;
+            }
+            // Dossier choisi mais pas encore créé (jamais d'un modèle de nom de fichier).
+            if (!value.contains(QLatin1Char('%')) && QDir().mkpath(value)) {
+                return value;
+            }
+        }
+    }
+
+    const QString pictures = QStandardPaths::writableLocation(QStandardPaths::PicturesLocation);
+    if (pictures.isEmpty()) {
+        return QString();
+    }
+    const QStringList names = {
+        QStringLiteral("Screenshots"),
+        QStringLiteral("Captures d’écran"),
+        QStringLiteral("Captures d'écran"),
+        QStringLiteral("Capturas de pantalla"),
+        QStringLiteral("Bildschirmfotos"),
+    };
+    for (const QString &name : names) {
+        const QString candidate = pictures + QLatin1Char('/') + name;
+        if (QFileInfo(candidate).isDir()) {
+            return candidate;
+        }
+    }
+    const QString created = pictures + QStringLiteral("/Screenshots");
+    return QDir().mkpath(created) ? created : QString();
+}
+
+// Copie une capture dans le dossier des captures d'écran, avec un nom du même
+// style que celui de Spectacle (Screenshot_20261203_004512.png).
+void copyToScreenshotsFolder(const QString &imagePath)
+{
+    const QString folder = screenshotsFolder();
+    if (folder.isEmpty()) {
+        return;
+    }
+    const QString base = QStringLiteral("Screenshot_")
+        + QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd_HHmmss"));
+    QString target = folder + QLatin1Char('/') + base + QStringLiteral(".png");
+    for (int n = 1; QFileInfo::exists(target) && n < 100; ++n) {
+        target = folder + QLatin1Char('/') + base + QLatin1Char('_') + QString::number(n)
+            + QStringLiteral(".png");
+    }
+    QFile::copy(imagePath, target);
 }
 }
 
@@ -396,6 +556,15 @@ SpotlightBackend::SpotlightBackend(QObject *parent)
     connect(&m_retryTimer, &QTimer::timeout, this, &SpotlightBackend::updateDBusRegistration);
     m_retryTimer.start();
     QTimer::singleShot(0, this, &SpotlightBackend::updateDBusRegistration);
+
+    // L'index des fichiers est libéré après 20 minutes sans recherche.
+    m_fileIndexIdleTimer.setSingleShot(true);
+    m_fileIndexIdleTimer.setInterval(20 * 60 * 1000);
+    connect(&m_fileIndexIdleTimer, &QTimer::timeout, this, [this]() {
+        if (!m_fileIndexBuilding) {
+            m_fileIndex.reset();
+        }
+    });
 }
 
 SpotlightBackend::~SpotlightBackend()
@@ -579,27 +748,78 @@ bool SpotlightBackend::showApplicationLocation(const QString &desktopId)
 
 // --- Fichiers ---------------------------------------------------------------
 
-void SpotlightBackend::searchFiles(const QString &query)
+void SpotlightBackend::prepareFileIndex(int maxAgeSeconds)
 {
-    const QString needle = query.trimmed().toLower();
-    const int generation = m_fileGeneration->fetch_add(1) + 1;
-    if (needle.size() < 2) {
-        Q_EMIT filesFound(query.trimmed(), QVariantList());
+    // L'index reste en mémoire tant que le Spotlight sert ; il est libéré après
+    // un long moment sans utilisation.
+    m_fileIndexIdleTimer.start();
+    if (m_fileIndexBuilding) {
         return;
     }
-    const QStringList tokens = needle.split(QRegularExpression(QStringLiteral("\\s+")),
-                                            Qt::SkipEmptyParts);
+    if (m_fileIndex
+        && QDateTime::currentMSecsSinceEpoch() - m_fileIndex->builtAt
+            < static_cast<qint64>(maxAgeSeconds) * 1000) {
+        return;
+    }
+    m_fileIndexBuilding = true;
+    const QPointer<SpotlightBackend> self(this);
+    const QString home = QDir::homePath();
+    auto future = QtConcurrent::run([self, home]() {
+        const std::shared_ptr<const FileIndexData> built = buildFileIndex(home);
+        QMetaObject::invokeMethod(
+            self.data(),
+            [self, built]() {
+                if (!self) {
+                    return;
+                }
+                self->m_fileIndex = built;
+                self->m_fileIndexBuilding = false;
+                // Une recherche attendait la première construction : elle part maintenant.
+                if (!self->m_pendingFileQuery.isEmpty()) {
+                    const QString waiting = self->m_pendingFileQuery;
+                    self->m_pendingFileQuery.clear();
+                    self->searchFiles(waiting);
+                }
+            },
+            Qt::QueuedConnection);
+    });
+    Q_UNUSED(future)
+}
+
+void SpotlightBackend::searchFiles(const QString &query)
+{
+    const QString shown = query.trimmed();
+    const int generation = m_fileGeneration->fetch_add(1) + 1;
+    m_pendingFileQuery.clear();
+    if (shown.size() < 2) {
+        Q_EMIT filesFound(shown, QVariantList());
+        return;
+    }
+    QStringList tokens;
+    const QStringList words = shown.split(QRegularExpression(QStringLiteral("\\s+")),
+                                          Qt::SkipEmptyParts);
+    for (const QString &word : words) {
+        tokens.append(foldName(word));
+    }
     if (tokens.isEmpty()) {
-        Q_EMIT filesFound(query.trimmed(), QVariantList());
+        Q_EMIT filesFound(shown, QVariantList());
+        return;
+    }
+
+    // L'index sert tout de suite ; s'il a plus de 5 minutes, il est refait en
+    // arrière-plan pour la recherche suivante.
+    prepareFileIndex(300);
+    const std::shared_ptr<const FileIndexData> index = m_fileIndex;
+    if (!index) {
+        // Première construction en cours : la recherche part dès qu'elle est finie.
+        m_pendingFileQuery = shown;
         return;
     }
 
     const QPointer<SpotlightBackend> self(this);
     const std::shared_ptr<std::atomic<int>> counter = m_fileGeneration;
-    const QString home = QDir::homePath();
-    const QString shown = query.trimmed();
-    auto future = QtConcurrent::run([self, counter, generation, tokens, home, shown]() {
-        const QVariantList results = walkFiles(home, tokens, counter, generation);
+    auto future = QtConcurrent::run([self, counter, generation, tokens, index, shown]() {
+        const QVariantList results = searchFileIndex(*index, tokens, counter, generation);
         if (counter->load() != generation) {
             return;
         }
@@ -618,6 +838,7 @@ void SpotlightBackend::searchFiles(const QString &query)
 void SpotlightBackend::cancelFileSearch()
 {
     m_fileGeneration->fetch_add(1);
+    m_pendingFileQuery.clear();
 }
 
 QVariantList SpotlightBackend::recentFiles(int limit) const
@@ -708,24 +929,80 @@ QString SpotlightBackend::homePath() const
 
 void SpotlightBackend::requestClipboardHistory()
 {
+    // Ce que contient le presse-papiers à l'instant fait partie de l'historique
+    // de secours (utilisé seulement si Klipper reste introuvable).
+    rememberClipboardText();
+    queryClipboardHistory(0);
+}
+
+void SpotlightBackend::rememberClipboardText()
+{
+    QClipboard *clipboard = QGuiApplication::clipboard();
+    const QMimeData *mime = clipboard ? clipboard->mimeData() : nullptr;
+    if (!mime || !mime->hasText()) {
+        return;
+    }
+    const QString text = mime->text();
+    if (text.trimmed().isEmpty() || text.size() > 20000) {
+        return;
+    }
+    m_localClipboard.removeAll(text);
+    m_localClipboard.prepend(text);
+    while (m_localClipboard.size() > 40) {
+        m_localClipboard.removeLast();
+    }
+}
+
+void SpotlightBackend::queryClipboardHistory(int attempt)
+{
+    // Klipper (org.kde.klipper) tient l'historique. S'il ne tourne pas, on le
+    // démarre (au plus une fois par demi-minute) et on réessaie pendant
+    // quelques secondes avant de se rabattre sur l'historique de secours.
+    QDBusConnectionInterface *busInterface = QDBusConnection::sessionBus().interface();
+    const bool running = busInterface
+        && busInterface->isServiceRegistered(QStringLiteral("org.kde.klipper")).value();
+    if (!running) {
+        const qint64 now = QDateTime::currentMSecsSinceEpoch();
+        if (attempt == 0 && now - m_klipperLaunchedAt > 30000) {
+            m_klipperLaunchedAt = now;
+            QProcess::startDetached(QStringLiteral("klipper"), {});
+        }
+        if (attempt < 14) {
+            QTimer::singleShot(250, this, [this, attempt]() { queryClipboardHistory(attempt + 1); });
+            return;
+        }
+        Q_EMIT clipboardHistoryReady(m_localClipboard, !m_localClipboard.isEmpty());
+        return;
+    }
+
     const QDBusMessage message = QDBusMessage::createMethodCall(
         QStringLiteral("org.kde.klipper"), QStringLiteral("/klipper"),
         QStringLiteral("org.kde.klipper.klipper"), QStringLiteral("getClipboardHistoryMenu"));
     auto *watcher = new QDBusPendingCallWatcher(
-        QDBusConnection::sessionBus().asyncCall(message, 1500), this);
-    connect(watcher, &QDBusPendingCallWatcher::finished, this, [this](QDBusPendingCallWatcher *call) {
-        const QDBusPendingReply<QStringList> reply = *call;
-        if (reply.isError()) {
-            Q_EMIT clipboardHistoryReady(QStringList(), false);
-        } else {
-            Q_EMIT clipboardHistoryReady(reply.value(), true);
-        }
-        call->deleteLater();
-    });
+        QDBusConnection::sessionBus().asyncCall(message, 2500), this);
+    connect(watcher, &QDBusPendingCallWatcher::finished, this,
+            [this, attempt](QDBusPendingCallWatcher *call) {
+                const QDBusPendingReply<QStringList> reply = *call;
+                if (!reply.isError()) {
+                    Q_EMIT clipboardHistoryReady(reply.value(), true);
+                } else if (attempt < 2) {
+                    // Klipper vient de démarrer ou est occupé : un deuxième essai.
+                    QTimer::singleShot(400, this,
+                                       [this, attempt]() { queryClipboardHistory(attempt + 1); });
+                } else {
+                    Q_EMIT clipboardHistoryReady(m_localClipboard, !m_localClipboard.isEmpty());
+                }
+                call->deleteLater();
+            });
 }
 
 void SpotlightBackend::setClipboardText(const QString &text)
 {
+    m_localClipboard.removeAll(text);
+    m_localClipboard.prepend(text);
+    while (m_localClipboard.size() > 40) {
+        m_localClipboard.removeLast();
+    }
     QDBusMessage message = QDBusMessage::createMethodCall(
         QStringLiteral("org.kde.klipper"), QStringLiteral("/klipper"),
         QStringLiteral("org.kde.klipper.klipper"), QStringLiteral("setClipboardContents"));
@@ -933,6 +1210,9 @@ QString SpotlightBackend::cropCapture(double x, double y, double w, double h)
             + QStringLiteral(".png");
         if (source.copy(rect).save(path, "PNG")) {
             result = path;
+            // La zone envoyée à l'assistant est aussi rangée dans le dossier des
+            // captures d'écran, comme une capture ordinaire.
+            copyToScreenshotsFolder(path);
         }
     }
     discardCapture();

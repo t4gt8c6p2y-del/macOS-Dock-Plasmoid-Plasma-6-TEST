@@ -1352,8 +1352,8 @@ msgid "Recent"
 msgstr "Récents"
 
 #: contents/ui/SpotlightWindow.qml:513
-msgid "Clipboard history is unavailable (Klipper is not running)."
-msgstr "L’historique du presse-papiers est indisponible (Klipper n’est pas lancé)."
+msgid "Clipboard history is unavailable. Enable “Clipboard” in the system tray settings (Klipper)."
+msgstr "L’historique du presse-papiers est indisponible. Activez « Presse-papiers » dans les réglages de la zone de notification (Klipper)."
 
 #: contents/ui/SpotlightWindow.qml:520
 msgid "Clipboard history"

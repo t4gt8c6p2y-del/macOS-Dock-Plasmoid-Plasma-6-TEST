@@ -1350,8 +1350,8 @@ msgid "Recent"
 msgstr "Zuletzt verwendet"
 
 #: contents/ui/SpotlightWindow.qml:513
-msgid "Clipboard history is unavailable (Klipper is not running)."
-msgstr "Der Verlauf der Zwischenablage ist nicht verfügbar (Klipper läuft nicht)."
+msgid "Clipboard history is unavailable. Enable “Clipboard” in the system tray settings (Klipper)."
+msgstr "Der Verlauf der Zwischenablage ist nicht verfügbar. Aktivieren Sie „Zwischenablage“ in den Einstellungen des Systemabschnitts (Klipper)."
 
 #: contents/ui/SpotlightWindow.qml:520
 msgid "Clipboard history"

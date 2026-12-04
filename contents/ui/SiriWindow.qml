@@ -151,6 +151,19 @@ Window {
 
     onCornerRadiusChanged: glassTimer.restart()
 
+    // Hauteur de coin à laisser libre au bord d'un contenu coupé par un
+    // rectangle : si ce rectangle est à `distance` px du côté de la fenêtre, il
+    // dépasse de l'arrondi (rayon `radius`) sur cette hauteur (+ 1 px pour le
+    // lissage). 0 quand le rectangle est assez loin du coin pour ne pas dépasser
+    // (ou quand la fenêtre est maximisée : plus de coins arrondis).
+    function cornerClearance(radius, distance) {
+        if (radius <= distance) {
+            return 0;
+        }
+        var across = radius - distance;
+        return Math.ceil(radius - Math.sqrt(Math.max(0, radius * radius - across * across))) + 1;
+    }
+
     function openSiri(freshConversation) {
         glassTheme = glassBlur.theme();
         if (chat) {
@@ -1610,6 +1623,13 @@ Window {
             ChatTranscript {
                 id: transcript
 
+                // Le fil est coupé par un rectangle, à 20 px du bord droit : dans
+                // les coins arrondis de la fenêtre, ses quelques premiers et
+                // derniers pixels sortaient de l'arrondi. Il est raccourci de cette
+                // hauteur en haut et en bas ; les marges intérieures sont réduites
+                // d'autant (rien ne bouge à l'écran).
+                readonly property real cornerInset: win.cornerClearance(frame.radius, 20)
+
                 light: win.lightMode
                 anchors.left: parent.left
                 anchors.right: parent.right
@@ -1620,12 +1640,12 @@ Window {
                 // Le fil défile sous la barre du haut (fondu) et sous la zone de
                 // saisie (verre transparent) ; le dernier message s'arrête juste
                 // au-dessus des fichiers, des prompts et de la barre de saisie.
-                anchors.topMargin: -win.titleBarHeight
-                anchors.bottomMargin: 0
-                topInset: win.titleBarHeight + 10
+                anchors.topMargin: -win.titleBarHeight + cornerInset
+                anchors.bottomMargin: cornerInset
+                topInset: win.titleBarHeight + 10 - cornerInset
                 bottomInset: conversationPane.height
                     - Math.min(inputBar.y, promptBar.shown ? promptBar.y : inputBar.y,
-                        attachStrip.shown ? attachStrip.y : inputBar.y) + 8
+                        attachStrip.shown ? attachStrip.y : inputBar.y) + 8 - cornerInset
                 accent: win.accent
                 messages: win.chat ? win.chat.currentMessages : []
                 busy: win.chat ? win.chat.currentBusy : false
