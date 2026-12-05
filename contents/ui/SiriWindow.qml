@@ -37,8 +37,10 @@ Window {
     // Flou du Liquid Glass des barres et des boutons, comme la barre de recherche
     // de l'application Réglages : 0 = clair, 1 = dépoli (rayon = 9 px × valeur).
     property real uiGlassBlur: 0.12
-    // Même flou pour les lentilles (LiquidLens et recherche : 0..1, 1 = 24 pixels).
-    readonly property real lensBlur: Math.min(1, Math.max(0, uiGlassBlur) * 9 / 24)
+    // Fond des barres et des boutons en verre (GlassPill). En mode clair, un blanc
+    // franc (le verre le laisse blanc) ; en mode sombre, le gris foncé de Réglages.
+    readonly property color pillBase: lightMode ? "#FFFFFF" : Qt.rgba(0.235, 0.235, 0.251, 0.92)
+    readonly property color pillBaseHover: lightMode ? "#F1F1F5" : Qt.rgba(0.31, 0.31, 0.33, 0.94)
 
     readonly property color accent: "#0A84FF"
     // --- Palette (sombre ou claire) ---
@@ -50,12 +52,6 @@ Window {
     readonly property color glyphColor: lightMode ? Qt.rgba(0, 0, 0, 0.66) : Qt.rgba(1, 1, 1, 0.88)
     readonly property color fillSoft: lightMode ? Qt.rgba(0, 0, 0, 0.07) : Qt.rgba(1, 1, 1, 0.10)
     readonly property color fillHover: lightMode ? Qt.rgba(0, 0, 0, 0.13) : Qt.rgba(1, 1, 1, 0.20)
-    // Boutons ronds de la barre du haut : verre gris translucide avec un liseré
-    // lumineux en haut et en bas (voir GlassRing).
-    readonly property color glassButton: lightMode ? Qt.rgba(0, 0, 0, 0.05) : Qt.rgba(0.62, 0.62, 0.66, 0.17)
-    readonly property color glassButtonHover: lightMode ? Qt.rgba(0, 0, 0, 0.11) : Qt.rgba(0.62, 0.62, 0.66, 0.30)
-    readonly property color glassRim: lightMode ? "black" : "white"
-    readonly property real glassRimStrength: lightMode ? 0.28 : 1
     readonly property color cardFill: lightMode ? Qt.rgba(1, 1, 1, 0.66) : "#050506"
     readonly property color cardHoverFill: lightMode ? Qt.rgba(1, 1, 1, 0.85) : "#0F0F11"
     readonly property color cardSelectedFill: lightMode ? "#FFFFFF" : "#1B1B1E"
@@ -858,12 +854,14 @@ Window {
                 width: 32
                 height: 32
                 radius: 16
-                color: toggleMouse.containsMouse ? win.glassButtonHover : win.glassButton
+                color: "transparent"
 
-                GlassRing {
-                    z: 5
-                    rim: win.glassRim
-                    strength: win.glassRimStrength
+                // Verre de Réglages (même shader, même flou que sa barre de recherche).
+                GlassPill {
+                    dark: !win.lightMode
+                    baseColor: toggleMouse.containsMouse ? win.pillBaseHover : win.pillBase
+                    blurValue: win.uiGlassBlur
+                    thickness: 14
                 }
 
                 // Logo « liste » (affiché quand les discussions sont en cartes).
@@ -936,12 +934,14 @@ Window {
                 width: 32
                 height: 32
                 radius: 16
-                color: composeMouse.containsMouse ? win.glassButtonHover : win.glassButton
+                color: "transparent"
 
-                GlassRing {
-                    z: 5
-                    rim: win.glassRim
-                    strength: win.glassRimStrength
+                // Verre de Réglages (même shader, même flou que sa barre de recherche).
+                GlassPill {
+                    dark: !win.lightMode
+                    baseColor: composeMouse.containsMouse ? win.pillBaseHover : win.pillBase
+                    blurValue: win.uiGlassBlur
+                    thickness: 14
                 }
 
                 SpotlightGlyph {
@@ -996,12 +996,14 @@ Window {
                 height: 30
                 width: chipRow.implicitWidth + 24
                 radius: 15
-                color: chipMouse.containsMouse || menu.opened ? win.glassButtonHover : win.glassButton
+                color: "transparent"
 
-                GlassRing {
-                    z: 5
-                    rim: win.glassRim
-                    strength: win.glassRimStrength
+                // Verre de Réglages (même shader, même flou que sa barre de recherche).
+                GlassPill {
+                    dark: !win.lightMode
+                    baseColor: (chipMouse.containsMouse || menu.opened) ? win.pillBaseHover : win.pillBase
+                    blurValue: win.uiGlassBlur
+                    thickness: 14
                 }
 
                 Row {
@@ -1311,257 +1313,26 @@ Window {
 
             }
 
-            // Recherche en Liquid Glass : ce qui défile derrière est copié, flouté,
-            // puis déformé sur les bords par le shader de réfraction du Dock
-            // (glassrefract : lentille, franges de couleur, reflet des bords).
-            // Sans ce shader (qsb absent à l'installation), il reste un verre
-            // dépoli teinté.
+            // Recherche en Liquid Glass : exactement celui de la barre de recherche de
+            // l'application Réglages (GlassPill : même shader, même flou, même
+            // liseré). Ce qui défile derrière la barre est vu à travers le verre,
+            // réfracté sur les bords. Sans le shader (glass/*.qsb refusés), le verre
+            // devient un fond dépoli simple.
             Item {
                 id: searchBox
-
-                // Marge autour de la barre lue par la lentille.
-                readonly property real lens: 14
-                readonly property bool refracting: lensFx.status === ShaderEffect.Compiled
 
                 x: 14
                 y: 0
                 width: parent.width - 28
                 height: 34
 
-                // Copie de ce qui défile derrière la barre (mise à jour sur
-                // demande, pas à chaque image : voir searchRefresh).
-                ShaderEffectSource {
-                    id: searchBackdrop
-
-                    x: -searchBox.lens
-                    y: -searchBox.lens
-                    width: searchBox.width + 2 * searchBox.lens
-                    height: searchBox.height + 2 * searchBox.lens
-                    visible: false
-                    live: false
-                    sourceItem: scrollArea
-                    sourceRect: Qt.rect(searchBox.x - searchBox.lens, searchBox.y - searchBox.lens,
-                        width, height)
-                    Component.onCompleted: scheduleUpdate()
-                }
-
-                function refreshBackdrop() {
-                    searchBackdrop.scheduleUpdate();
-                }
-
-                Connections {
-                    target: conversationList
-
-                    function onContentYChanged() {
-                        searchBox.refreshBackdrop();
-                    }
-                }
-
-                Connections {
-                    target: cardScroll
-
-                    function onContentYChanged() {
-                        searchBox.refreshBackdrop();
-                    }
-                }
-
-                // Rattrape les changements que le défilement ne signale pas
-                // (image qui finit de charger, carte qui apparaît).
-                Timer {
-                    interval: 400
-                    repeat: true
-                    running: win.visible
-                    onTriggered: searchBox.refreshBackdrop()
-                }
-
-                // Flou de la copie.
-                MultiEffect {
-                    id: blurFx
-
-                    x: -searchBox.lens
-                    y: -searchBox.lens
-                    width: searchBox.width + 2 * searchBox.lens
-                    height: searchBox.height + 2 * searchBox.lens
-                    source: searchBackdrop
-                    autoPaddingEnabled: false
-                    blurEnabled: win.lensBlur > 0
-                    blur: win.lensBlur
-                    blurMax: 24
-                    saturation: win.lightMode ? 0.3 : 0.15
-                    layer.enabled: true
-                    visible: false
-                }
-
-                // Le Liquid Glass : la copie floutée, déformée sur les bords.
-                ShaderEffect {
-                    id: lensFx
-
-                    x: -searchBox.lens
-                    y: -searchBox.lens
-                    width: searchBox.width + 2 * searchBox.lens
-                    height: searchBox.height + 2 * searchBox.lens
-                    visible: searchBox.refracting
-
-                    property var source: blurFx
-                    property vector2d regionSize: Qt.vector2d(width, height)
-                    property vector2d dockSize: Qt.vector2d(searchBox.width, searchBox.height)
-                    property real cornerRadius: searchBox.height / 2
-                    property real thickness: 13
-                    property real strength: 0.85
-                    property real dispersion: 0.3
-                    property real profile: 1
-                    property real rim: 1
-                    property real ringWidth: 0
-                    property real ringStrength: 0
-                    property real ringOnly: 0
-                    property vector4d tint: win.lightMode ? Qt.vector4d(1, 1, 1, 0.14)
-                        : Qt.vector4d(0.07, 0.07, 0.09, 0.30)
-
-                    fragmentShader: Qt.resolvedUrl("effects/glassrefract.frag.qsb")
-                }
-
-                // Sans le shader (qsb absent), le verre est imité en QML : le
-                // fond est lu un peu plus petit que la barre, donc agrandi comme
-                // à travers une lentille ; les bords reçoivent des franges de
-                // couleur, un reflet courbe et une ombre portée.
-                Loader {
-                    anchors.fill: parent
-                    active: !searchBox.refracting
-
-                    sourceComponent: Item {
-                        // Ombre portée : la barre se détache du fond.
-                        Rectangle {
-                            x: -1
-                            y: 3
-                            width: parent.width + 2
-                            height: parent.height
-                            radius: height / 2
-                            color: Qt.rgba(0, 0, 0, win.lightMode ? 0.07 : 0.28)
-                        }
-
-                        Rectangle {
-                            x: 0
-                            y: 1.5
-                            width: parent.width
-                            height: parent.height
-                            radius: height / 2
-                            color: Qt.rgba(0, 0, 0, win.lightMode ? 0.08 : 0.22)
-                        }
-
-                        ShaderEffectSource {
-                            id: lensCopy
-
-                            anchors.fill: parent
-                            visible: false
-                            // Ne se redessine que quand le flou change (peu souvent).
-                            live: true
-                            sourceItem: blurFx
-                            // Zone lue plus petite que la barre : effet de loupe.
-                            sourceRect: Qt.rect(searchBox.lens + 7, searchBox.lens + 5,
-                                searchBox.width - 14, searchBox.height - 10)
-                        }
-
-                        Item {
-                            id: plainMask
-
-                            anchors.fill: parent
-                            visible: false
-                            layer.enabled: true
-
-                            Rectangle {
-                                anchors.fill: parent
-                                radius: height / 2
-                                color: "black"
-                            }
-                        }
-
-                        MultiEffect {
-                            anchors.fill: parent
-                            source: lensCopy
-                            brightness: win.lightMode ? 0.05 : -0.02
-                            saturation: win.lightMode ? 0.35 : 0.2
-                            contrast: 0.08
-                            maskEnabled: true
-                            maskSource: plainMask
-                            maskThresholdMin: 0.5
-                            maskSpreadAtMin: 1.0
-                        }
-
-                        // Teinte du verre.
-                        Rectangle {
-                            anchors.fill: parent
-                            radius: height / 2
-                            color: win.lightMode ? Qt.rgba(1, 1, 1, 0.20)
-                                : Qt.rgba(0.1, 0.1, 0.12, 0.34)
-                        }
-
-                        // Franges de couleur au bord (dispersion de la lumière).
-                        Rectangle {
-                            x: -1
-                            y: 0
-                            width: parent.width
-                            height: parent.height
-                            radius: height / 2
-                            color: "transparent"
-                            border.width: 1
-                            border.color: Qt.rgba(0.2, 0.75, 1, win.lightMode ? 0.28 : 0.22)
-                        }
-
-                        Rectangle {
-                            x: 1
-                            y: 0
-                            width: parent.width
-                            height: parent.height
-                            radius: height / 2
-                            color: "transparent"
-                            border.width: 1
-                            border.color: Qt.rgba(1, 0.3, 0.65, win.lightMode ? 0.22 : 0.18)
-                        }
-
-                        // Lumière qui longe le bord intérieur : épaisse en haut,
-                        // fine en bas, comme un verre épais éclairé d'en haut.
-                        Rectangle {
-                            anchors.fill: parent
-                            anchors.margins: 1
-                            radius: height / 2
-                            color: "transparent"
-                            border.width: 2
-                            border.color: Qt.rgba(1, 1, 1, win.lightMode ? 0.55 : 0.16)
-                            opacity: 0.8
-                        }
-
-                        // Reflet courbe en haut.
-                        Rectangle {
-                            x: parent.height / 2
-                            y: 2
-                            width: parent.width - parent.height
-                            height: parent.height * 0.42
-                            radius: height / 2
-                            gradient: Gradient {
-                                GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, win.lightMode ? 0.55 : 0.22) }
-                                GradientStop { position: 1.0; color: Qt.rgba(1, 1, 1, 0.0) }
-                            }
-                        }
-                    }
-                }
-
-                // Reflet de lumière venue du haut et liseré du bord du verre.
-                Rectangle {
-                    anchors.fill: parent
-                    radius: height / 2
-                    gradient: Gradient {
-                        GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, win.lightMode ? 0.32 : 0.12) }
-                        GradientStop { position: 0.45; color: Qt.rgba(1, 1, 1, 0.0) }
-                        GradientStop { position: 1.0; color: Qt.rgba(1, 1, 1, win.lightMode ? 0.10 : 0.04) }
-                    }
-                }
-
-                Rectangle {
-                    anchors.fill: parent
-                    radius: height / 2
-                    color: "transparent"
-                    border.width: 1
-                    border.color: win.lightMode ? Qt.rgba(1, 1, 1, 0.8) : Qt.rgba(1, 1, 1, 0.26)
+                GlassPill {
+                    scene: scrollArea
+                    dark: !win.lightMode
+                    baseColor: win.pillBase
+                    blurValue: win.uiGlassBlur
+                    sceneGain: win.lightMode ? 0.4 : 0.5
+                    thickness: 18
                 }
 
                 SpotlightGlyph {
@@ -1806,24 +1577,19 @@ Window {
                 anchors.bottomMargin: 18
                 height: Math.max(48, Math.min(150, input.contentHeight + 24))
                 radius: Math.min(24, height / 2)
-                // Verre transparent : le texte qui défile derrière est flouté puis
-                // déformé sur les bords (LiquidLens), avec un liseré fin.
-                color: win.lightMode ? Qt.rgba(0, 0, 0, input.activeFocus ? 0.07 : 0.05)
-                    : Qt.rgba(0.62, 0.62, 0.66, input.activeFocus ? 0.20 : 0.14)
+                // Liquid Glass de Réglages (comme sa barre de recherche). En mode clair
+                // le fond est un blanc franc (il était gris) ; la conversation qui défile
+                // derrière reste visible à travers le verre, réfractée sur les bords.
+                color: "transparent"
 
-                LiquidLens {
+                GlassPill {
                     scene: transcript
-                    radius: inputBar.radius
-                    blur: win.lensBlur
-                    thickness: 15
-                    strength: 1.0
-                    gain: 0.9
-                }
-
-                GlassRing {
-                    radius: inputBar.radius
-                    rim: win.glassRim
-                    strength: (win.glassRimStrength) * (input.activeFocus ? 1.7 : 1)
+                    dark: !win.lightMode
+                    baseColor: input.activeFocus ? win.pillBaseHover : win.pillBase
+                    blurValue: win.uiGlassBlur
+                    sceneGain: win.lightMode ? 0.3 : 0.4
+                    cornerR: inputBar.radius
+                    thickness: 18
                 }
 
                 // Bouton à gauche : forcer la recherche web (Gemini seulement).
@@ -1967,20 +1733,18 @@ Window {
         height: diameter
         radius: diameter / 2
         color: active ? win.accent
-            : (tool.lensScene !== null
-                ? (toolMouse.containsMouse ? win.glassButtonHover : win.glassButton)
+            : (tool.lensScene !== null ? "transparent"
                 : (toolMouse.containsMouse ? win.fillHover : win.fillSoft))
 
-        LiquidLens {
-            visible: tool.lensScene !== null
+        // Verre de Réglages (sauf bouton actif, qui est bleu).
+        GlassPill {
+            visible: tool.lensScene !== null && !tool.active
             scene: tool.lensScene
-            blur: win.lensBlur
-        }
-
-        GlassRing {
-            visible: tool.lensScene !== null
-            rim: win.glassRim
-            strength: win.glassRimStrength
+            dark: !win.lightMode
+            baseColor: toolMouse.containsMouse ? win.pillBaseHover : win.pillBase
+            blurValue: win.uiGlassBlur
+            sceneGain: win.lightMode ? 0.3 : 0.4
+            thickness: 16
         }
 
         SpotlightGlyph {

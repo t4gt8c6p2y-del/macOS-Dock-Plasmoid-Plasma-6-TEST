@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QDateTime>
 #include <QHash>
 #include <QObject>
 #include <QString>
@@ -107,6 +108,9 @@ class SpotlightBackend : public QObject
     Q_OBJECT
     Q_PROPERTY(bool dbusActive READ dbusActive NOTIFY dbusActiveChanged)
     Q_PROPERTY(bool replaceLauncher READ replaceLauncher WRITE setReplaceLauncher NOTIFY replaceLauncherChanged)
+    // Réglages de l'application Réglages (Apparence › Liquid Glass) : { glassUi, glassBlur },
+    // seulement les clés présentes dans ~/.config/macsettings/dock/settings.json.
+    Q_PROPERTY(QVariantMap appearanceSettings READ appearanceSettings NOTIFY appearanceSettingsChanged)
 
 public:
     explicit SpotlightBackend(QObject *parent = nullptr);
@@ -115,6 +119,7 @@ public:
     bool dbusActive() const;
     bool replaceLauncher() const;
     void setReplaceLauncher(bool replace);
+    QVariantMap appearanceSettings() const;
 
     // --- Applications ---------------------------------------------------
     /** [{ name, genericName, comment, icon, desktopId, category, keywords }] */
@@ -202,6 +207,7 @@ public:
 Q_SIGNALS:
     void dbusActiveChanged();
     void replaceLauncherChanged();
+    void appearanceSettingsChanged();
     void toggleRequested();
     void showRequested();
     void hideRequested();
@@ -221,6 +227,8 @@ private:
     // Historique du presse-papiers : interroge Klipper (le démarre s'il ne
     // tourne pas, puis réessaie) ; attempt compte les essais déjà faits.
     void queryClipboardHistory(int attempt);
+    // Relit le fichier de réglages de l'application Réglages s'il a changé.
+    void reloadAppearanceSettings(bool force);
     // Garde le texte courant du presse-papiers (historique de secours quand
     // Klipper reste introuvable).
     void rememberClipboardText();
@@ -232,6 +240,12 @@ private:
     bool m_krunnerRegistered = false;
     bool m_replaceLauncher = true;
     QTimer m_retryTimer;
+    // Fichier de Réglages : surveillé par date et taille (un simple sondage, qui
+    // résiste aux enregistrements par remplacement du fichier).
+    QTimer m_appearanceTimer;
+    QVariantMap m_appearance;
+    QDateTime m_appearanceStamp;
+    qint64 m_appearanceSize = -1;
 
     std::shared_ptr<std::atomic<int>> m_fileGeneration;
     // Index des noms de fichiers (lu et remplacé uniquement par le fil principal ;

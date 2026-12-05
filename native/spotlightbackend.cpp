@@ -19,6 +19,8 @@
 #include <QClipboard>
 #include <QImage>
 #include <QImageReader>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QLocale>
 #include <QMetaObject>
 #include <QMimeData>
@@ -557,6 +559,15 @@ SpotlightBackend::SpotlightBackend(QObject *parent)
     m_retryTimer.start();
     QTimer::singleShot(0, this, &SpotlightBackend::updateDBusRegistration);
 
+    // Réglages « Liquid Glass » de l'application Réglages : lus au démarrage, puis
+    // relus quand le fichier change.
+    reloadAppearanceSettings(true);
+    m_appearanceTimer.setInterval(2000);
+    connect(&m_appearanceTimer, &QTimer::timeout, this, [this]() {
+        reloadAppearanceSettings(false);
+    });
+    m_appearanceTimer.start();
+
     // L'index des fichiers est libéré après 20 minutes sans recherche.
     m_fileIndexIdleTimer.setSingleShot(true);
     m_fileIndexIdleTimer.setInterval(20 * 60 * 1000);
@@ -590,6 +601,46 @@ bool SpotlightBackend::dbusActive() const
 bool SpotlightBackend::replaceLauncher() const
 {
     return m_replaceLauncher;
+}
+
+QVariantMap SpotlightBackend::appearanceSettings() const
+{
+    return m_appearance;
+}
+
+void SpotlightBackend::reloadAppearanceSettings(bool force)
+{
+    const QString path = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)
+        + QStringLiteral("/macsettings/dock/settings.json");
+    const QFileInfo info(path);
+    const QDateTime stamp = info.exists() ? info.lastModified() : QDateTime();
+    const qint64 size = info.exists() ? info.size() : -1;
+    if (!force && stamp == m_appearanceStamp && size == m_appearanceSize) {
+        return;
+    }
+    m_appearanceStamp = stamp;
+    m_appearanceSize = size;
+
+    QVariantMap values;
+    QFile file(path);
+    if (file.open(QIODevice::ReadOnly)) {
+        QJsonParseError error;
+        const QJsonDocument document = QJsonDocument::fromJson(file.readAll(), &error);
+        if (error.error == QJsonParseError::NoError && document.isObject()) {
+            const QJsonObject object = document.object();
+            const QStringList keys = {QStringLiteral("glassUi"), QStringLiteral("glassBlur")};
+            for (const QString &key : keys) {
+                const QJsonValue value = object.value(key);
+                if (value.isDouble()) {
+                    values.insert(key, value.toDouble());
+                }
+            }
+        }
+    }
+    if (values != m_appearance) {
+        m_appearance = values;
+        Q_EMIT appearanceSettingsChanged();
+    }
 }
 
 void SpotlightBackend::setReplaceLauncher(bool replace)

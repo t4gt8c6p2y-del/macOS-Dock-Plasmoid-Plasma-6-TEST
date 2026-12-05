@@ -72,8 +72,10 @@ Window {
     // de l'application Réglages : 0 = clair, 1 = dépoli (rayon = 9 px × valeur).
     property real uiGlassBlur: 0.12
     readonly property real uiBlurPx: Math.max(0, uiGlassBlur) * 9
-    // Même flou pour les lentilles (LiquidLens : 0..1, 1 = 24 pixels).
-    readonly property real lensBlur: Math.min(1, uiBlurPx / 24)
+    // Fond des barres et des boutons en verre (GlassPill) : le gris foncé de
+    // Réglages en mode sombre ; le Spotlight est toujours sombre.
+    readonly property color pillBase: Qt.rgba(0.235, 0.235, 0.251, 0.92)
+    readonly property color pillBaseHover: Qt.rgba(0.31, 0.31, 0.33, 0.94)
 
     signal favoritesChangeRequested(var ids)
     signal assistantRequested(bool freshConversation)
@@ -1452,15 +1454,22 @@ Window {
     // Fond de la barre : ce qui est derrière (fond d'écran ET fenêtres, en
     // direct) est flouté et assombri ; le noir du haut est posé par-dessus.
     readonly property var barBackdropCfg: Object.assign({}, barGlassCfg, {
-        // Le même flou léger que la barre de recherche de l'application Réglages
-        // (Liquid Glass presque clair), une seule fois.
+        // Secours si le verre de Réglages ne peut pas être chargé : un flou léger,
+        // une seule fois.
         "blur": uiBlurPx,
         "doubleBlur": false,
         "strength": 0,
         "ringWidth": 0,
         "ringStrength": 0,
         "ringOnly": false,
-        "tint": Qt.vector4d(0, 0, 0.004, 0.45)
+        "tint": Qt.vector4d(0, 0, 0.004, 0.45),
+        // Le verre de la barre de recherche de l'application Réglages : même
+        // shader, même flou et même teinte (curseur « Liquid Glass »). Le voile
+        // (underlay) assombrit le fond avant le verre : le texte blanc reste lisible.
+        "slab": true,
+        "slabBlur": uiGlassBlur,
+        "slabTintMul": 1,
+        "underlay": Qt.rgba(0, 0, 0.004, 0.6)
     })
     readonly property var liveWindows: liveBackdrop ? backdropWindows : []
 
@@ -1510,7 +1519,14 @@ Window {
                 id: barFill
 
                 anchors.fill: parent
+                // Fond de secours : il s'efface quand le verre de Réglages est là.
+                opacity: barBackdrop.slabActive ? 0 : 1
+                visible: opacity > 0.01
                 layer.enabled: true
+
+                Behavior on opacity {
+                    NumberAnimation { duration: 160 }
+                }
                 layer.effect: MultiEffect {
                     maskEnabled: true
                     maskSource: barFillMask
@@ -1612,9 +1628,16 @@ Window {
 
             // Le noir du haut, par-dessus le verre : noir plein sur le quart du
             // haut, puis il s'efface vers le bas, où le fond reste assombri.
+            // (Absent avec le verre de Réglages.)
             Rectangle {
                 anchors.fill: parent
+                opacity: barBackdrop.slabActive ? 0 : 1
+                visible: opacity > 0.01
                 radius: win.barHeight / 2
+
+                Behavior on opacity {
+                    NumberAnimation { duration: 160 }
+                }
                 gradient: Gradient {
                     GradientStop { position: 0.00; color: Qt.rgba(0, 0, 0.004, 1) }
                     GradientStop { position: 0.25; color: Qt.rgba(0, 0, 0.004, 1) }
@@ -1628,8 +1651,9 @@ Window {
                 id: barGlass
 
                 anchors.fill: parent
-                // Pas de capture de fenêtres tant que la surface est cachée.
-                active: barSurface.visible
+                // Pas de capture de fenêtres tant que la surface est cachée, ni avec
+                // le verre de Réglages (son liseré remplace celui-ci).
+                active: barSurface.visible && !barBackdrop.slabRequested
                 windows: win.liveWindows
                 originX: barSurface.x
                 originY: barSurface.y
@@ -2864,11 +2888,16 @@ Window {
                 width: 38
                 height: 38
                 radius: 19
-                color: Qt.rgba(0.62, 0.62, 0.66, closeMouse.containsMouse ? 0.30 : 0.17)
+                color: "transparent"
 
-                LiquidLens {
+                // Verre de Réglages : même shader et même flou que sa barre de recherche.
+                GlassPill {
                     scene: compactTranscript
-                    blur: win.lensBlur
+                    dark: true
+                    baseColor: closeMouse.containsMouse ? win.pillBaseHover : win.pillBase
+                    blurValue: win.uiGlassBlur
+                    sceneGain: 0.5
+                    thickness: 14
                 }
 
                 SpotlightGlyph {
@@ -2877,9 +2906,6 @@ Window {
                     size: 15
                     lineWidth: 2.2
                     color: "white"
-                }
-
-                GlassRing {
                 }
 
                 MouseArea {
@@ -2902,11 +2928,16 @@ Window {
                 width: 38
                 height: 38
                 radius: 19
-                color: Qt.rgba(0.62, 0.62, 0.66, expandMouse.containsMouse ? 0.30 : 0.17)
+                color: "transparent"
 
-                LiquidLens {
+                // Verre de Réglages : même shader et même flou que sa barre de recherche.
+                GlassPill {
                     scene: compactTranscript
-                    blur: win.lensBlur
+                    dark: true
+                    baseColor: expandMouse.containsMouse ? win.pillBaseHover : win.pillBase
+                    blurValue: win.uiGlassBlur
+                    sceneGain: 0.5
+                    thickness: 14
                 }
 
                 SpotlightGlyph {
@@ -2915,9 +2946,6 @@ Window {
                     size: 16
                     lineWidth: 2
                     color: "white"
-                }
-
-                GlassRing {
                 }
 
                 MouseArea {
@@ -2951,15 +2979,16 @@ Window {
                 width: Math.min(chipRow.implicitWidth + 24,
                     Math.max(60, parent.width - 2 * (16 + 38 + 12)))
                 radius: 15
-                color: Qt.rgba(0.62, 0.62, 0.66, chipMouse.containsMouse
-                    || (moreMenu.opened && win.modelMenuShown) ? 0.30 : 0.17)
+                color: "transparent"
 
-                LiquidLens {
+                // Verre de Réglages : même shader et même flou que sa barre de recherche.
+                GlassPill {
                     scene: compactTranscript
-                    blur: win.lensBlur
-                }
-
-                GlassRing {
+                    dark: true
+                    baseColor: (chipMouse.containsMouse || (moreMenu.opened && win.modelMenuShown)) ? win.pillBaseHover : win.pillBase
+                    blurValue: win.uiGlassBlur
+                    sceneGain: 0.5
+                    thickness: 14
                 }
 
                 Row {
@@ -3192,11 +3221,16 @@ Window {
                     width: 44
                     height: 44
                     radius: 22
-                    color: Qt.rgba(0.62, 0.62, 0.66, plusMouse.containsMouse || moreMenu.opened ? 0.30 : 0.17)
+                    color: "transparent"
 
-                    LiquidLens {
+                    // Verre de Réglages : même shader et même flou que sa barre de recherche.
+                    GlassPill {
                         scene: compactTranscript
-                        blur: win.lensBlur
+                        dark: true
+                        baseColor: (plusMouse.containsMouse || moreMenu.opened) ? win.pillBaseHover : win.pillBase
+                        blurValue: win.uiGlassBlur
+                        sceneGain: 0.5
+                        thickness: 16
                     }
 
                     SpotlightGlyph {
@@ -3205,9 +3239,6 @@ Window {
                         size: 20
                         lineWidth: 2
                         color: "white"
-                    }
-
-                    GlassRing {
                     }
 
                     MouseArea {
@@ -3241,20 +3272,17 @@ Window {
                     anchors.verticalCenter: parent.verticalCenter
                     height: 44
                     radius: 22
-                    // Verre transparent : le texte qui défile derrière est flouté puis
-                    // déformé sur les bords (LiquidLens), sous une légère teinte.
-                    color: Qt.rgba(0.62, 0.62, 0.66, aiField.activeFocus ? 0.20 : 0.14)
+                    // Verre de Réglages (comme sa barre de recherche) : le texte qui
+                    // défile derrière est vu à travers, réfracté sur les bords.
+                    color: "transparent"
 
-                    LiquidLens {
+                    GlassPill {
                         scene: compactTranscript
-                        blur: win.lensBlur
-                        thickness: 15
-                        strength: 1.0
-                        gain: 0.9
-                    }
-
-                    GlassRing {
-                        strength: aiField.activeFocus ? 1.7 : 1
+                        dark: true
+                        baseColor: aiField.activeFocus ? win.pillBaseHover : win.pillBase
+                        blurValue: win.uiGlassBlur
+                        sceneGain: 0.35
+                        thickness: 18
                     }
 
                     TextInput {

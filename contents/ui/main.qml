@@ -131,9 +131,17 @@ PlasmoidItem {
         Plasmoid.configuration.spotlightBorderStrength, 0.8, 0, 1)
     readonly property real spotlightBorderWidth: boundedNumber(
         Plasmoid.configuration.spotlightBorderWidth, 1.5, 0.5, 4)
-    // Liquid Glass du menu d'applications.
-    readonly property real spotlightMenuBlur: boundedNumber(
-        Plasmoid.configuration.spotlightMenuBlur, 10, 0, 64)
+    // Réglages de l'application Réglages (Apparence › Liquid Glass), lus dans
+    // ~/.config/macsettings/dock/settings.json : { glassUi, glassBlur } (seulement
+    // les clés présentes). Quand elles existent, elles remplacent les réglages
+    // du widget ci-dessous.
+    readonly property var settingsAppAppearance: spotlightBackend.appearanceSettings
+    // Liquid Glass du menu d'applications. « Flou de l'arrière-plan » de Réglages
+    // (0..80 px, 5 par défaut) : doublé pour retrouver ce que le widget affiche
+    // par défaut (10 px).
+    readonly property real spotlightMenuBlur: settingsAppAppearance.glassBlur !== undefined
+        ? boundedNumber(Number(settingsAppAppearance.glassBlur) * 2, 10, 0, 64)
+        : boundedNumber(Plasmoid.configuration.spotlightMenuBlur, 10, 0, 64)
     readonly property real spotlightMenuThickness: boundedNumber(
         Plasmoid.configuration.spotlightMenuThickness, 35, 1, 80)
     readonly property real spotlightMenuRefraction: boundedNumber(
@@ -146,8 +154,9 @@ PlasmoidItem {
         Plasmoid.configuration.spotlightMenuSpec, 0.7, 0, 1)
     // Flou du Liquid Glass des barres et des boutons (Spotlight, Siri IA) : la
     // même échelle que le curseur Transparent ↔ Dépoli de l'application Réglages.
-    readonly property real glassUiBlur: boundedNumber(
-        Plasmoid.configuration.glassUiBlur, 0.12, 0, 1)
+    readonly property real glassUiBlur: settingsAppAppearance.glassUi !== undefined
+        ? boundedNumber(settingsAppAppearance.glassUi, 0.12, 0, 1)
+        : boundedNumber(Plasmoid.configuration.glassUiBlur, 0.12, 0, 1)
     // Vitesse d'agrandissement / réduction des menus de Spotlight et de Siri IA.
     readonly property real spotlightMenuSpeed: boundedNumber(
         Plasmoid.configuration.spotlightMenuSpeed, 1, 0.25, 4)

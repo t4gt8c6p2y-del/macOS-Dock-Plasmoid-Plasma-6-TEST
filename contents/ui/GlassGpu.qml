@@ -120,6 +120,22 @@ Item {
     }
 
     readonly property bool refraction: Boolean(cfg.refraction)
+    // Verre de l'application Réglages (GlassSlab + shader liquidglass) demandé
+    // par la barre de recherche du Spotlight : le fond d'écran et les fenêtres
+    // derrière sont lus tels quels par ce shader, qui les floute légèrement et
+    // les réfracte sur les bords. S'il ne peut pas être chargé, le verre
+    // d'origine reprend la main.
+    readonly property bool slab: Boolean(cfg.slab) && !slabFailed
+    property bool slabFailed: false
+    property int slabTry: 0
+    readonly property url slabShader: Qt.resolvedUrl(slabTry === 0
+        ? "glass/liquidglass-fixed.frag.qsb" : "glass/liquidglass.frag.qsb")
+    // Vrai quand ce verre est affiché pour de bon : les fonds de secours de la
+    // barre (dégradé noir) peuvent alors s'effacer.
+    readonly property bool slabActive: slab && settled
+    // Flou et teinte : même échelle que le curseur « Liquid Glass » de Réglages.
+    readonly property real slabBlur: Math.max(0, Math.min(1,
+        Number(cfg.slabBlur === undefined ? 0.12 : cfg.slabBlur)))
     // Liquid Glass « Snell sur un dôme » (shader glassliquid) demandé par le
     // menu d'applications du Spotlight.
     readonly property bool liquid: refraction && Boolean(cfg.liquid)
@@ -143,7 +159,8 @@ Item {
     })
 
     // Marge autour du Dock : le flou et la réfraction lisent au-delà des bords.
-    readonly property real pad: Math.min(220, Math.max(8,
+    // Le verre de Réglages lit jusqu'à une cinquantaine de pixels au-delà des bords.
+    readonly property real pad: slab ? 56 : Math.min(220, Math.max(8,
         Math.ceil(blurAmount * 64 * (doubleBlur ? 2.4 : 1.5)) + 8
         + (refraction && !liquid
             ? Math.ceil(thickness * lensStrength * 1.6) : 0)))
@@ -212,6 +229,14 @@ Item {
                 });
             }
         }
+
+        // Voile posé sur le fond d'écran et les fenêtres avant le verre de
+        // Réglages : le texte blanc de la barre reste lisible sur un fond clair.
+        Rectangle {
+            anchors.fill: parent
+            visible: gpu.slab
+            color: gpu.cfg.underlay !== undefined ? gpu.cfg.underlay : "transparent"
+        }
     }
 
     // Masque aux coins arrondis du Dock (même taille que la scène).
@@ -245,14 +270,14 @@ Item {
         height: sceneContent.height
         source: sceneContent
         autoPaddingEnabled: false
-        blurEnabled: gpu.blurAmount > 0.001
+        blurEnabled: gpu.blurAmount > 0.001 && !gpu.slab
         blur: gpu.blurAmount
         blurMax: 64
         maskEnabled: !gpu.refraction
         maskSource: maskItem
         maskThresholdMin: 0.5
         maskSpreadAtMin: 1.0
-        layer.enabled: gpu.refraction
+        layer.enabled: gpu.refraction && !gpu.slab
         visible: !gpu.refraction
     }
 
@@ -324,9 +349,69 @@ Item {
         }
     }
 
+    // Verre de l'application Réglages (barre de recherche du Spotlight).
+    Loader {
+        anchors.fill: parent
+        active: gpu.slab
+
+        sourceComponent: Item {
+            // La scène (fond d'écran + fenêtres), avec des mipmaps : le shader
+            // les lit pour flouter.
+            ShaderEffectSource {
+                id: slabScene
+
+                sourceItem: sceneContent
+                hideSource: false
+                live: true
+                mipmap: true
+                smooth: true
+                visible: false
+            }
+
+            GlassSlab {
+                anchors.fill: parent
+                glass: true
+                shaderUrl: gpu.slabShader
+                dark: true
+                src: slabScene
+                srcSize: Qt.size(sceneContent.width, sceneContent.height)
+                origin: Qt.point(gpu.pad, gpu.pad)
+                cornerR: gpu.cornerRadius
+                thickness: 18
+                strengthMul: 1.1
+                liquid: 1.0
+                rim: 0.225
+                grain: 0.03
+                tint: 0.1 + gpu.slabBlur * 0.8
+                tintMul: Number(gpu.cfg.slabTintMul === undefined ? 1 : gpu.cfg.slabTintMul)
+                blurPx: gpu.slabBlur * 9
+                shadowAmt: 0
+                flatInner: 1
+                onFailed: {
+                    if (gpu.slabTry === 0) {
+                        gpu.slabTry = 1;
+                    } else {
+                        console.warn("macOS Dock: Settings glass shader unavailable");
+                        gpu.slabFailed = true;
+                    }
+                }
+
+                CornerBorder {
+                    z: 2
+                    anchors.fill: parent
+                    cornerR: gpu.cornerRadius
+                    dark: true
+                    tint: "#8A9AB5"
+                    amount: 1
+                    lineW: 0.8
+                }
+            }
+        }
+    }
+
     // Verre d'origine (Dock, barre et fenêtre de conversation du Spotlight).
     Loader {
-        active: gpu.refraction && !gpu.liquid
+        active: gpu.refraction && !gpu.liquid && !gpu.slab
 
         sourceComponent: ShaderEffect {
             x: -gpu.pad

@@ -36,6 +36,13 @@ Item {
     readonly property bool handoffReady: gpuBroken
         ? true : (gpuLoader.item ? Boolean(gpuLoader.item.handoffReady) : false)
 
+    // Verre de l'application Réglages demandé (et pas refusé) ; affiché pour de
+    // bon. Faux sur le chemin processeur.
+    readonly property bool slabRequested: gpuBroken ? false
+        : (gpuLoader.item ? Boolean(gpuLoader.item.slab) : Boolean(cfg.slab))
+    readonly property bool slabActive: gpuBroken ? false
+        : (gpuLoader.item ? Boolean(gpuLoader.item.slabActive) : false)
+
     function configure(settings) {
         cfg = settings;
         if (cpuLoader.item) {
