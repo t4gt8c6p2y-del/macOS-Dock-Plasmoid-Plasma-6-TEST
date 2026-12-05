@@ -399,6 +399,7 @@ Item {
                 CornerBorder {
                     z: 2
                     anchors.fill: parent
+                    visible: gpu.cfg.slabBorder !== false
                     cornerR: gpu.cornerRadius
                     dark: true
                     tint: "#8A9AB5"

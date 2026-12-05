@@ -20,8 +20,11 @@ Item {
     property Item scene: null
     // Mode sombre (le shader assombrit la teinte) ou clair (il l'éclaircit).
     property bool dark: true
-    // Fond du verre : en mode clair, un blanc franc (le verre le laisse blanc).
-    property color baseColor: dark ? "#3C3C40" : "#FBFBFD"
+    // Fond du verre : la couleur de la surface sur laquelle la barre est posée (comme
+    // la barre latérale de Réglages : #E9E9EC en clair, #292929 en sombre). Le verre la
+    // réfracte, l'éclaircit un peu (mode clair) ou l'assombrit (mode sombre) : ce n'est
+    // donc pas la couleur finale. Un blanc franc donnerait une barre blanche opaque.
+    property color baseColor: dark ? "#292929" : "#E9E9EC"
     // Part de la copie de la scène visible à travers le verre (0..1).
     property real sceneGain: 1
     // Flou et teinte : même échelle que le curseur « Liquid Glass » de
@@ -36,6 +39,9 @@ Item {
     property real tintMul: 1
     // Force du reflet des bords (Réglages : 0,225).
     property real rim: 0.225
+    // Ombre portée douce sous le verre (Réglages : 0). Utile sur un fond uni et clair,
+    // où le verre n'a rien à réfracter.
+    property real shadowAmt: 0
     // Liseré fin autour du verre (celui de Réglages).
     property bool bordered: true
     property color borderTint: "#8A9AB5"
@@ -145,7 +151,7 @@ Item {
         tint: 0.1 + Math.max(0, Math.min(1, pill.blurValue)) * 0.8
         tintMul: pill.tintMul
         blurPx: Math.max(0, Math.min(1, pill.blurValue)) * 9
-        shadowAmt: 0
+        shadowAmt: pill.shadowAmt
         flatInner: 1
         onFailed: {
             if (pill.shaderTry === 0) {

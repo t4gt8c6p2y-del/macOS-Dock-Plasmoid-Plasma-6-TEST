@@ -117,10 +117,20 @@ Item {
                         width: 192
                         height: 136
 
+                        // Survol de la carte, croix comprise. MouseArea.containsMouse
+                        // retombe à faux dès que le pointeur arrive sur la croix (un
+                        // bouton posé au-dessus prend le survol) : la croix disparaissait,
+                        // le pointeur revenait sur la carte, elle réapparaissait, et ainsi
+                        // de suite (clignotement). Un HoverHandler reste vrai sur les
+                        // éléments enfants.
+                        HoverHandler {
+                            id: cardHover
+                        }
+
                         Rectangle {
                             anchors.fill: parent
                             radius: Kirigami.Units.cornerRadius
-                            color: cardMouseArea.containsMouse
+                            color: cardHover.hovered
                                 ? Qt.rgba(Kirigami.Theme.textColor.r,
                                     Kirigami.Theme.textColor.g,
                                     Kirigami.Theme.textColor.b, 0.16)
@@ -259,13 +269,18 @@ Item {
                         }
 
                         QQC2.ToolButton {
+                            id: closeButton
+
                             anchors.top: parent.top
                             anchors.right: parent.right
                             anchors.margins: Kirigami.Units.smallSpacing
                             width: Kirigami.Units.iconSizes.smallMedium
                             height: width
                             z: 2
-                            visible: cardMouseArea.containsMouse || activeFocus
+                            // « hovered » du bouton en plus : la croix reste là tant que
+                            // le pointeur est dessus, même si la carte perd le survol un
+                            // instant en changeant d'élément survolé.
+                            visible: cardHover.hovered || closeButton.hovered || activeFocus
                             focusPolicy: Qt.TabFocus
                             icon.name: "window-close"
                             display: QQC2.AbstractButton.IconOnly

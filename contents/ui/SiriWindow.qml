@@ -37,10 +37,12 @@ Window {
     // Flou du Liquid Glass des barres et des boutons, comme la barre de recherche
     // de l'application Réglages : 0 = clair, 1 = dépoli (rayon = 9 px × valeur).
     property real uiGlassBlur: 0.12
-    // Fond des barres et des boutons en verre (GlassPill). En mode clair, un blanc
-    // franc (le verre le laisse blanc) ; en mode sombre, le gris foncé de Réglages.
-    readonly property color pillBase: lightMode ? "#FFFFFF" : Qt.rgba(0.235, 0.235, 0.251, 0.92)
-    readonly property color pillBaseHover: lightMode ? "#F1F1F5" : Qt.rgba(0.31, 0.31, 0.33, 0.94)
+    // Fond des barres et des boutons en verre (GlassPill) : le fond de la barre de
+    // recherche de Réglages (#E9E9EC en clair, #292929 en sombre). Le verre
+    // l'éclaircit (clair) ou l'assombrit (sombre) : la barre n'est donc pas un blanc
+    // opaque.
+    readonly property color pillBase: lightMode ? "#E9E9EC" : "#292929"
+    readonly property color pillBaseHover: lightMode ? "#DDDDE2" : "#3A3A3C"
 
     readonly property color accent: "#0A84FF"
     // --- Palette (sombre ou claire) ---
@@ -746,6 +748,8 @@ Window {
 
         // ---- Volet de droite : fond blanc (coins gauches droits) ----
         Rectangle {
+            id: paneBackground
+
             x: win.sidebarWidth
             width: parent.width - win.sidebarWidth
             height: parent.height
@@ -857,11 +861,28 @@ Window {
                 color: "transparent"
 
                 // Verre de Réglages (même shader, même flou que sa barre de recherche).
+                // Mode clair : il réfracte la fenêtre elle-même (barre latérale et volet
+                // blanc, dont la limite passe tout près) ; mode sombre : le gris de Réglages.
+                // L'ombre le détache du fond uni.
                 GlassPill {
+                    scene: win.lightMode ? paneBackground : null
                     dark: !win.lightMode
-                    baseColor: toggleMouse.containsMouse ? win.pillBaseHover : win.pillBase
+                    baseColor: win.lightMode ? win.sidebarColor : win.pillBase
                     blurValue: win.uiGlassBlur
                     thickness: 14
+                    shadowAmt: 0.8
+                }
+
+                // Survol.
+                Rectangle {
+                    anchors.fill: parent
+                    radius: parent.radius
+                    color: win.lightMode ? Qt.rgba(0, 0, 0, 0.07) : Qt.rgba(1, 1, 1, 0.12)
+                    opacity: toggleMouse.containsMouse ? 1 : 0
+
+                    Behavior on opacity {
+                        NumberAnimation { duration: 100 }
+                    }
                 }
 
                 // Logo « liste » (affiché quand les discussions sont en cartes).
@@ -937,11 +958,28 @@ Window {
                 color: "transparent"
 
                 // Verre de Réglages (même shader, même flou que sa barre de recherche).
+                // Mode clair : il réfracte la fenêtre elle-même (barre latérale et volet
+                // blanc, dont la limite passe tout près) ; mode sombre : le gris de Réglages.
+                // L'ombre le détache du fond uni.
                 GlassPill {
+                    scene: win.lightMode ? paneBackground : null
                     dark: !win.lightMode
-                    baseColor: composeMouse.containsMouse ? win.pillBaseHover : win.pillBase
+                    baseColor: win.lightMode ? win.sidebarColor : win.pillBase
                     blurValue: win.uiGlassBlur
                     thickness: 14
+                    shadowAmt: 0.8
+                }
+
+                // Survol.
+                Rectangle {
+                    anchors.fill: parent
+                    radius: parent.radius
+                    color: win.lightMode ? Qt.rgba(0, 0, 0, 0.07) : Qt.rgba(1, 1, 1, 0.12)
+                    opacity: composeMouse.containsMouse ? 1 : 0
+
+                    Behavior on opacity {
+                        NumberAnimation { duration: 100 }
+                    }
                 }
 
                 SpotlightGlyph {
@@ -999,11 +1037,28 @@ Window {
                 color: "transparent"
 
                 // Verre de Réglages (même shader, même flou que sa barre de recherche).
+                // Mode clair : il réfracte la fenêtre elle-même (barre latérale et volet
+                // blanc, dont la limite passe tout près) ; mode sombre : le gris de Réglages.
+                // L'ombre le détache du fond uni.
                 GlassPill {
+                    scene: win.lightMode ? paneBackground : null
                     dark: !win.lightMode
-                    baseColor: (chipMouse.containsMouse || menu.opened) ? win.pillBaseHover : win.pillBase
+                    baseColor: win.lightMode ? win.sidebarColor : win.pillBase
                     blurValue: win.uiGlassBlur
                     thickness: 14
+                    shadowAmt: 0.8
+                }
+
+                // Survol.
+                Rectangle {
+                    anchors.fill: parent
+                    radius: parent.radius
+                    color: win.lightMode ? Qt.rgba(0, 0, 0, 0.07) : Qt.rgba(1, 1, 1, 0.12)
+                    opacity: (chipMouse.containsMouse || menu.opened) ? 1 : 0
+
+                    Behavior on opacity {
+                        NumberAnimation { duration: 100 }
+                    }
                 }
 
                 Row {
@@ -1331,7 +1386,6 @@ Window {
                     dark: !win.lightMode
                     baseColor: win.pillBase
                     blurValue: win.uiGlassBlur
-                    sceneGain: win.lightMode ? 0.4 : 0.5
                     thickness: 18
                 }
 
@@ -1587,7 +1641,6 @@ Window {
                     dark: !win.lightMode
                     baseColor: input.activeFocus ? win.pillBaseHover : win.pillBase
                     blurValue: win.uiGlassBlur
-                    sceneGain: win.lightMode ? 0.3 : 0.4
                     cornerR: inputBar.radius
                     thickness: 18
                 }
@@ -1743,7 +1796,6 @@ Window {
             dark: !win.lightMode
             baseColor: toolMouse.containsMouse ? win.pillBaseHover : win.pillBase
             blurValue: win.uiGlassBlur
-            sceneGain: win.lightMode ? 0.3 : 0.4
             thickness: 16
         }
 

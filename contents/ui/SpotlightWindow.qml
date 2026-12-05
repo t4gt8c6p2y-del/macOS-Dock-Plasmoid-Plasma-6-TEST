@@ -72,10 +72,11 @@ Window {
     // de l'application Réglages : 0 = clair, 1 = dépoli (rayon = 9 px × valeur).
     property real uiGlassBlur: 0.12
     readonly property real uiBlurPx: Math.max(0, uiGlassBlur) * 9
-    // Fond des barres et des boutons en verre (GlassPill) : le gris foncé de
-    // Réglages en mode sombre ; le Spotlight est toujours sombre.
-    readonly property color pillBase: Qt.rgba(0.235, 0.235, 0.251, 0.92)
-    readonly property color pillBaseHover: Qt.rgba(0.31, 0.31, 0.33, 0.94)
+    // Fond des barres et des boutons en verre (GlassPill) : celui de la barre de
+    // recherche de Réglages en mode sombre (#292929) ; le Spotlight est toujours
+    // sombre. Le verre l'assombrit encore un peu.
+    readonly property color pillBase: "#292929"
+    readonly property color pillBaseHover: "#3A3A3C"
 
     signal favoritesChangeRequested(var ids)
     signal assistantRequested(bool freshConversation)
@@ -1464,12 +1465,15 @@ Window {
         "ringOnly": false,
         "tint": Qt.vector4d(0, 0, 0.004, 0.45),
         // Le verre de la barre de recherche de l'application Réglages : même
-        // shader, même flou et même teinte (curseur « Liquid Glass »). Le voile
-        // (underlay) assombrit le fond avant le verre : le texte blanc reste lisible.
+        // shader, même flou et même teinte (curseur « Liquid Glass »). Un voile très
+        // léger (underlay) assombrit le fond avant le verre ; le noir du haut (voir
+        // plus bas) fait le reste. Le liseré est dessiné par la barre elle-même, par
+        // dessus le noir (slabBorder: false : pas de liseré dans le verre).
         "slab": true,
         "slabBlur": uiGlassBlur,
         "slabTintMul": 1,
-        "underlay": Qt.rgba(0, 0, 0.004, 0.6)
+        "slabBorder": false,
+        "underlay": Qt.rgba(0, 0, 0.004, 0.2)
     })
     readonly property var liveWindows: liveBackdrop ? backdropWindows : []
 
@@ -1626,23 +1630,48 @@ Window {
                 }
             }
 
-            // Le noir du haut, par-dessus le verre : noir plein sur le quart du
-            // haut, puis il s'efface vers le bas, où le fond reste assombri.
-            // (Absent avec le verre de Réglages.)
+            // Le noir du haut, par-dessus le verre. Avec le verre de Réglages : très
+            // sombre en haut, de moins en moins sombre jusqu'aux trois quarts de la
+            // barre ; le dernier quart est libre, on y voit l'arrière-plan à travers le
+            // verre. Sans lui (secours) : noir plein sur le quart du haut, puis il
+            // s'efface vers le bas, où le fond reste assombri.
             Rectangle {
-                anchors.fill: parent
-                opacity: barBackdrop.slabActive ? 0 : 1
-                visible: opacity > 0.01
-                radius: win.barHeight / 2
+                id: barShade
 
-                Behavior on opacity {
-                    NumberAnimation { duration: 160 }
-                }
+                readonly property bool glass: barBackdrop.slabActive
+
+                anchors.fill: parent
+                radius: win.barHeight / 2
                 gradient: Gradient {
-                    GradientStop { position: 0.00; color: Qt.rgba(0, 0, 0.004, 1) }
-                    GradientStop { position: 0.25; color: Qt.rgba(0, 0, 0.004, 1) }
-                    GradientStop { position: 0.95; color: Qt.rgba(0, 0, 0.004, 0.15) }
+                    GradientStop {
+                        position: 0.00
+                        color: Qt.rgba(0, 0, 0.004, 1)
+                    }
+                    GradientStop {
+                        position: barShade.glass ? 0.18 : 0.25
+                        color: Qt.rgba(0, 0, 0.004, barShade.glass ? 0.94 : 1)
+                    }
+                    GradientStop {
+                        position: barShade.glass ? 0.75 : 0.95
+                        color: Qt.rgba(0, 0, 0.004, barShade.glass ? 0 : 0.15)
+                    }
+                    GradientStop {
+                        position: 1.00
+                        color: Qt.rgba(0, 0, 0.004, barShade.glass ? 0 : 0.15)
+                    }
                 }
+            }
+
+            // Liseré du verre de Réglages, posé PAR-DESSUS le noir du haut (sinon il
+            // y disparaîtrait).
+            CornerBorder {
+                anchors.fill: parent
+                visible: barBackdrop.slabActive
+                cornerR: win.barHeight / 2
+                dark: true
+                tint: "#8A9AB5"
+                amount: 1
+                lineW: 0.8
             }
 
             // Liseré fin : chaque point prend la couleur de ce qui est derrière
@@ -2896,7 +2925,6 @@ Window {
                     dark: true
                     baseColor: closeMouse.containsMouse ? win.pillBaseHover : win.pillBase
                     blurValue: win.uiGlassBlur
-                    sceneGain: 0.5
                     thickness: 14
                 }
 
@@ -2936,7 +2964,6 @@ Window {
                     dark: true
                     baseColor: expandMouse.containsMouse ? win.pillBaseHover : win.pillBase
                     blurValue: win.uiGlassBlur
-                    sceneGain: 0.5
                     thickness: 14
                 }
 
@@ -2987,7 +3014,6 @@ Window {
                     dark: true
                     baseColor: (chipMouse.containsMouse || (moreMenu.opened && win.modelMenuShown)) ? win.pillBaseHover : win.pillBase
                     blurValue: win.uiGlassBlur
-                    sceneGain: 0.5
                     thickness: 14
                 }
 
@@ -3229,7 +3255,6 @@ Window {
                         dark: true
                         baseColor: (plusMouse.containsMouse || moreMenu.opened) ? win.pillBaseHover : win.pillBase
                         blurValue: win.uiGlassBlur
-                        sceneGain: 0.5
                         thickness: 16
                     }
 
@@ -3281,7 +3306,6 @@ Window {
                         dark: true
                         baseColor: aiField.activeFocus ? win.pillBaseHover : win.pillBase
                         blurValue: win.uiGlassBlur
-                        sceneGain: 0.35
                         thickness: 18
                     }
 
