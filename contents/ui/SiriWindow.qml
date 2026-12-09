@@ -37,12 +37,15 @@ Window {
     // Flou du Liquid Glass des barres et des boutons, comme la barre de recherche
     // de l'application Réglages : 0 = clair, 1 = dépoli (rayon = 9 px × valeur).
     property real uiGlassBlur: 0.12
-    // Fond des barres et des boutons en verre (GlassPill) : le fond de la barre de
-    // recherche de Réglages (#E9E9EC en clair, #292929 en sombre). Le verre
-    // l'éclaircit (clair) ou l'assombrit (sombre) : la barre n'est donc pas un blanc
-    // opaque.
-    readonly property color pillBase: lightMode ? "#E9E9EC" : "#292929"
-    readonly property color pillBaseHover: lightMode ? "#DDDDE2" : "#3A3A3C"
+    // Fond des barres et des boutons en verre (GlassPill) : translucide (l'alpha est
+    // la transparence du verre). Blanc en mode clair (le verre reste blanc, avec du
+    // relief : voir glassRelief), gris très sombre en mode sombre.
+    readonly property color pillBase: lightMode ? Qt.rgba(1, 1, 1, 0.6) : Qt.rgba(0.14, 0.14, 0.16, 0.75)
+    readonly property color pillBaseHover: lightMode ? Qt.rgba(1, 1, 1, 0.85) : Qt.rgba(0.24, 0.24, 0.27, 0.80)
+    // Relief du verre sur fond blanc : bords légèrement assombris (flatInner 0) et
+    // ombre douce. Sans cela, le verre blanc sur un fond blanc ressemble à un aplat.
+    readonly property real glassFlatInner: lightMode ? 0 : 1
+    readonly property real glassShadow: lightMode ? 0.45 : 0
 
     readonly property color accent: "#0A84FF"
     // --- Palette (sombre ou claire) ---
@@ -867,10 +870,11 @@ Window {
                 GlassPill {
                     scene: win.lightMode ? paneBackground : null
                     dark: !win.lightMode
-                    baseColor: win.lightMode ? win.sidebarColor : win.pillBase
+                    baseColor: win.pillBase
                     blurValue: win.uiGlassBlur
                     thickness: 14
-                    shadowAmt: 0.8
+                    flatInner: win.glassFlatInner
+                    shadowAmt: win.lightMode ? 0.8 : 0
                 }
 
                 // Survol.
@@ -964,10 +968,11 @@ Window {
                 GlassPill {
                     scene: win.lightMode ? paneBackground : null
                     dark: !win.lightMode
-                    baseColor: win.lightMode ? win.sidebarColor : win.pillBase
+                    baseColor: win.pillBase
                     blurValue: win.uiGlassBlur
                     thickness: 14
-                    shadowAmt: 0.8
+                    flatInner: win.glassFlatInner
+                    shadowAmt: win.lightMode ? 0.8 : 0
                 }
 
                 // Survol.
@@ -1043,10 +1048,11 @@ Window {
                 GlassPill {
                     scene: win.lightMode ? paneBackground : null
                     dark: !win.lightMode
-                    baseColor: win.lightMode ? win.sidebarColor : win.pillBase
+                    baseColor: win.pillBase
                     blurValue: win.uiGlassBlur
                     thickness: 14
-                    shadowAmt: 0.8
+                    flatInner: win.glassFlatInner
+                    shadowAmt: win.lightMode ? 0.8 : 0
                 }
 
                 // Survol.
@@ -1387,6 +1393,8 @@ Window {
                     baseColor: win.pillBase
                     blurValue: win.uiGlassBlur
                     thickness: 18
+                    flatInner: win.glassFlatInner
+                    shadowAmt: win.glassShadow
                 }
 
                 SpotlightGlyph {
@@ -1643,6 +1651,8 @@ Window {
                     blurValue: win.uiGlassBlur
                     cornerR: inputBar.radius
                     thickness: 18
+                    flatInner: win.glassFlatInner
+                    shadowAmt: win.glassShadow
                 }
 
                 // Bouton à gauche : forcer la recherche web (Gemini seulement).
@@ -1797,6 +1807,8 @@ Window {
             baseColor: toolMouse.containsMouse ? win.pillBaseHover : win.pillBase
             blurValue: win.uiGlassBlur
             thickness: 16
+            flatInner: win.glassFlatInner
+            shadowAmt: win.glassShadow
         }
 
         SpotlightGlyph {

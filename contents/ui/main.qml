@@ -131,17 +131,16 @@ PlasmoidItem {
         Plasmoid.configuration.spotlightBorderStrength, 0.8, 0, 1)
     readonly property real spotlightBorderWidth: boundedNumber(
         Plasmoid.configuration.spotlightBorderWidth, 1.5, 0.5, 4)
-    // Réglages de l'application Réglages (Apparence › Liquid Glass), lus dans
+    // Curseur « Liquid Glass » de l'application Réglages (Apparence), lu dans
     // ~/.config/macsettings/dock/settings.json : { glassUi, glassBlur } (seulement
-    // les clés présentes). Quand elles existent, elles remplacent les réglages
-    // du widget ci-dessous.
+    // les clés présentes). Il ne règle QUE le verre des barres et des boutons
+    // (glassUiBlur plus bas). Les fonds du menu d'applications et de la fenêtre
+    // Siri IA du Spotlight n'en dépendent pas : ils suivent seulement les
+    // réglages du widget, comme avant.
     readonly property var settingsAppAppearance: spotlightBackend.appearanceSettings
-    // Liquid Glass du menu d'applications. « Flou de l'arrière-plan » de Réglages
-    // (0..80 px, 5 par défaut) : doublé pour retrouver ce que le widget affiche
-    // par défaut (10 px).
-    readonly property real spotlightMenuBlur: settingsAppAppearance.glassBlur !== undefined
-        ? boundedNumber(Number(settingsAppAppearance.glassBlur) * 2, 10, 0, 64)
-        : boundedNumber(Plasmoid.configuration.spotlightMenuBlur, 10, 0, 64)
+    // Liquid Glass du menu d'applications.
+    readonly property real spotlightMenuBlur: boundedNumber(
+        Plasmoid.configuration.spotlightMenuBlur, 10, 0, 64)
     readonly property real spotlightMenuThickness: boundedNumber(
         Plasmoid.configuration.spotlightMenuThickness, 35, 1, 80)
     readonly property real spotlightMenuRefraction: boundedNumber(

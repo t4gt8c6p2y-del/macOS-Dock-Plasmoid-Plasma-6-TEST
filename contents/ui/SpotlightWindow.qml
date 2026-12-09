@@ -72,11 +72,11 @@ Window {
     // de l'application Réglages : 0 = clair, 1 = dépoli (rayon = 9 px × valeur).
     property real uiGlassBlur: 0.12
     readonly property real uiBlurPx: Math.max(0, uiGlassBlur) * 9
-    // Fond des barres et des boutons en verre (GlassPill) : celui de la barre de
-    // recherche de Réglages en mode sombre (#292929) ; le Spotlight est toujours
-    // sombre. Le verre l'assombrit encore un peu.
-    readonly property color pillBase: "#292929"
-    readonly property color pillBaseHover: "#3A3A3C"
+    // Fond des barres et des boutons en verre (GlassPill) : un gris très sombre,
+    // translucide (l'alpha est la transparence du verre : on voit la fenêtre à
+    // travers). Le Spotlight est toujours sombre.
+    readonly property color pillBase: Qt.rgba(0.10, 0.10, 0.12, 0.70)
+    readonly property color pillBaseHover: Qt.rgba(0.22, 0.22, 0.25, 0.78)
 
     signal favoritesChangeRequested(var ids)
     signal assistantRequested(bool freshConversation)
@@ -1473,7 +1473,7 @@ Window {
         "slabBlur": uiGlassBlur,
         "slabTintMul": 1,
         "slabBorder": false,
-        "underlay": Qt.rgba(0, 0, 0.004, 0.2)
+        "underlay": Qt.rgba(0, 0, 0.004, 0.4)
     })
     readonly property var liveWindows: liveBackdrop ? backdropWindows : []
 
@@ -1630,11 +1630,12 @@ Window {
                 }
             }
 
-            // Le noir du haut, par-dessus le verre. Avec le verre de Réglages : très
-            // sombre en haut, de moins en moins sombre jusqu'aux trois quarts de la
-            // barre ; le dernier quart est libre, on y voit l'arrière-plan à travers le
-            // verre. Sans lui (secours) : noir plein sur le quart du haut, puis il
-            // s'efface vers le bas, où le fond reste assombri.
+            // Le noir du haut, par-dessus le verre. Avec le verre de Réglages : noir
+            // plein sur les presque 45 % du haut, de moins en moins sombre jusqu'aux
+            // trois quarts de la barre ; le dernier quart n'a que le voile léger du
+            // fond (underlay) : on y voit l'arrière-plan à travers le verre. Sans lui
+            // (secours) : noir plein sur le quart du haut, puis il s'efface vers le
+            // bas, où le fond reste assombri.
             Rectangle {
                 id: barShade
 
@@ -1648,8 +1649,8 @@ Window {
                         color: Qt.rgba(0, 0, 0.004, 1)
                     }
                     GradientStop {
-                        position: barShade.glass ? 0.18 : 0.25
-                        color: Qt.rgba(0, 0, 0.004, barShade.glass ? 0.94 : 1)
+                        position: barShade.glass ? 0.45 : 0.25
+                        color: Qt.rgba(0, 0, 0.004, 1)
                     }
                     GradientStop {
                         position: barShade.glass ? 0.75 : 0.95
