@@ -966,7 +966,11 @@ Window {
                 // blanc, dont la limite passe tout près) ; mode sombre : le gris de Réglages.
                 // L'ombre le détache du fond uni.
                 GlassPill {
-                    scene: win.lightMode ? paneBackground : null
+                    // Comme les boutons du haut de Siri IA dans le Spotlight : le fil de la
+                    // conversation, qui défile sous la barre, est vu à travers le verre
+                    // (atténué : le texte ne doit pas trop éclairer le bouton).
+                    scene: transcript
+                    sceneGain: 0.35
                     dark: !win.lightMode
                     baseColor: win.pillBase
                     blurValue: win.uiGlassBlur
@@ -1046,7 +1050,11 @@ Window {
                 // blanc, dont la limite passe tout près) ; mode sombre : le gris de Réglages.
                 // L'ombre le détache du fond uni.
                 GlassPill {
-                    scene: win.lightMode ? paneBackground : null
+                    // Comme les boutons du haut de Siri IA dans le Spotlight : le fil de la
+                    // conversation, qui défile sous la barre, est vu à travers le verre
+                    // (atténué : le texte ne doit pas trop éclairer le bouton).
+                    scene: transcript
+                    sceneGain: 0.35
                     dark: !win.lightMode
                     baseColor: win.pillBase
                     blurValue: win.uiGlassBlur
@@ -1644,10 +1652,16 @@ Window {
                 // derrière reste visible à travers le verre, réfractée sur les bords.
                 color: "transparent"
 
+                // Le fond ne change pas quand la barre a le focus (elle l'a presque
+                // toujours) : avec un fond plus clair et plus opaque, elle paraissait
+                // blanche et pleine, contrairement au bouton « + ». En mode clair, un
+                // blanc à peine moins plein : sur une grande surface, le blanc franc
+                // fait un aplat.
                 GlassPill {
                     scene: transcript
+                    sceneGain: 0.5
                     dark: !win.lightMode
-                    baseColor: input.activeFocus ? win.pillBaseHover : win.pillBase
+                    baseColor: win.lightMode ? Qt.rgba(0.89, 0.89, 0.91, 1) : win.pillBase
                     blurValue: win.uiGlassBlur
                     cornerR: inputBar.radius
                     thickness: 18

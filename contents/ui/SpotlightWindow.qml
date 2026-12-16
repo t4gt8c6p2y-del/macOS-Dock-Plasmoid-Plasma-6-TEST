@@ -1465,15 +1465,15 @@ Window {
         "ringOnly": false,
         "tint": Qt.vector4d(0, 0, 0.004, 0.45),
         // Le verre de la barre de recherche de l'application Réglages : même
-        // shader, même flou et même teinte (curseur « Liquid Glass »). Un voile très
-        // léger (underlay) assombrit le fond avant le verre ; le noir du haut (voir
-        // plus bas) fait le reste. Le liseré est dessiné par la barre elle-même, par
+        // shader, même flou et même teinte (curseur « Liquid Glass »). Un voile noir
+        // (underlay, 65 %) assombrit le fond avant le verre, jusqu'en bas de la
+        // barre ; le noir du haut (voir plus bas) fait le reste. Le liseré est dessiné par la barre elle-même, par
         // dessus le noir (slabBorder: false : pas de liseré dans le verre).
         "slab": true,
         "slabBlur": uiGlassBlur,
         "slabTintMul": 1,
         "slabBorder": false,
-        "underlay": Qt.rgba(0, 0, 0.004, 0.4)
+        "underlay": Qt.rgba(0, 0, 0.004, 0.65)
     })
     readonly property var liveWindows: liveBackdrop ? backdropWindows : []
 
@@ -1631,7 +1631,7 @@ Window {
             }
 
             // Le noir du haut, par-dessus le verre. Avec le verre de Réglages : noir
-            // plein sur les presque 45 % du haut, de moins en moins sombre jusqu'aux
+            // plein sur les presque 60 % du haut, de moins en moins sombre jusqu'aux
             // trois quarts de la barre ; le dernier quart n'a que le voile léger du
             // fond (underlay) : on y voit l'arrière-plan à travers le verre. Sans lui
             // (secours) : noir plein sur le quart du haut, puis il s'efface vers le
@@ -1649,7 +1649,7 @@ Window {
                         color: Qt.rgba(0, 0, 0.004, 1)
                     }
                     GradientStop {
-                        position: barShade.glass ? 0.45 : 0.25
+                        position: barShade.glass ? 0.58 : 0.25
                         color: Qt.rgba(0, 0, 0.004, 1)
                     }
                     GradientStop {
@@ -2923,6 +2923,9 @@ Window {
                 // Verre de Réglages : même shader et même flou que sa barre de recherche.
                 GlassPill {
                     scene: compactTranscript
+                    // Le texte blanc qui défile sous la barre du haut éclairait trop le
+                    // bouton : il n'en reste qu'une trace.
+                    sceneGain: 0.25
                     dark: true
                     baseColor: closeMouse.containsMouse ? win.pillBaseHover : win.pillBase
                     blurValue: win.uiGlassBlur
@@ -2962,6 +2965,9 @@ Window {
                 // Verre de Réglages : même shader et même flou que sa barre de recherche.
                 GlassPill {
                     scene: compactTranscript
+                    // Le texte blanc qui défile sous la barre du haut éclairait trop le
+                    // bouton : il n'en reste qu'une trace.
+                    sceneGain: 0.25
                     dark: true
                     baseColor: expandMouse.containsMouse ? win.pillBaseHover : win.pillBase
                     blurValue: win.uiGlassBlur
@@ -3012,6 +3018,7 @@ Window {
                 // Verre de Réglages : même shader et même flou que sa barre de recherche.
                 GlassPill {
                     scene: compactTranscript
+                    sceneGain: 0.25
                     dark: true
                     baseColor: (chipMouse.containsMouse || (moreMenu.opened && win.modelMenuShown)) ? win.pillBaseHover : win.pillBase
                     blurValue: win.uiGlassBlur
@@ -3302,10 +3309,13 @@ Window {
                     // défile derrière est vu à travers, réfracté sur les bords.
                     color: "transparent"
 
+                    // Même fond que le bouton « + » : il ne s'éclaircit plus quand la
+                    // barre a le focus (il l'avait presque toujours : blanc et opaque).
                     GlassPill {
                         scene: compactTranscript
+                        sceneGain: 0.5
                         dark: true
-                        baseColor: aiField.activeFocus ? win.pillBaseHover : win.pillBase
+                        baseColor: win.pillBase
                         blurValue: win.uiGlassBlur
                         thickness: 18
                     }
