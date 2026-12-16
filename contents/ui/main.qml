@@ -2053,6 +2053,7 @@ PlasmoidItem {
     function activateTask(row, launcher) {
         var index = modelIndex(row);
         if (launcher) {
+            markLaunching(launcherUrlAtTaskRow(row));
             tasksModel.requestNewInstance(index);
             return;
         }
@@ -2072,6 +2073,7 @@ PlasmoidItem {
     function openTask(row, launcher) {
         var index = modelIndex(row);
         if (launcher) {
+            markLaunching(launcherUrlAtTaskRow(row));
             tasksModel.requestNewInstance(index);
         } else {
             tasksModel.requestActivate(preferredWindowIndex(row));
@@ -2238,6 +2240,64 @@ PlasmoidItem {
     function launcherExists(task) {
         var url = launcherUrl(task);
         return url.length > 0 && tasksModel.launcherPosition(url) !== -1;
+    }
+
+    // --- Applications lancées depuis le Dock, pas encore ouvertes -------------------
+    // Le rebond de démarrage ne dépendait que de l'état « démarrage » annoncé par
+    // le système (IsStartup). Quand on lançait deux applications de suite, il
+    // disparaissait pour la première alors qu'elle n'avait pas encore de fenêtre.
+    // Le Dock note donc lui-même chaque lancement (clé : le lanceur, date du clic) ;
+    // l'icône rebondit jusqu'à l'apparition de sa fenêtre, ou au plus 20 secondes.
+    // Objet recréé à chaque changement : les liaisons qui le lisent se mettent à jour.
+    property var launchPending: ({})
+    readonly property int launchPendingTimeoutMs: 20000
+
+    function markLaunching(launcher) {
+        var key = normalizedLauncherUrl(launcher);
+        if (key.length === 0) {
+            return;
+        }
+        var next = Object.assign({}, launchPending);
+        next[key] = Date.now();
+        launchPending = next;
+    }
+
+    function clearLaunching(launcher) {
+        var key = normalizedLauncherUrl(launcher);
+        if (key.length === 0 || launchPending[key] === undefined) {
+            return;
+        }
+        var next = Object.assign({}, launchPending);
+        delete next[key];
+        launchPending = next;
+    }
+
+    function isLaunching(launcher) {
+        var key = normalizedLauncherUrl(launcher);
+        return key.length > 0 && launchPending[key] !== undefined;
+    }
+
+    Timer {
+        id: launchPendingTimer
+
+        interval: 1000
+        repeat: true
+        running: Object.keys(root.launchPending).length > 0
+        onTriggered: {
+            var now = Date.now();
+            var next = {};
+            var changed = false;
+            for (var key in root.launchPending) {
+                if (now - root.launchPending[key] < root.launchPendingTimeoutMs) {
+                    next[key] = root.launchPending[key];
+                } else {
+                    changed = true;
+                }
+            }
+            if (changed) {
+                root.launchPending = next;
+            }
+        }
     }
 
     function pinnedLauncherForIdentity(launcherUrl, appId) {
@@ -3779,6 +3839,15 @@ PlasmoidItem {
                 || Boolean(model.IsStartup)
                 || Boolean(model.IsGroupParent))
         readonly property bool groupParent: Boolean(model.IsGroupParent)
+        // Une fenêtre existe : le lancement noté par le Dock est terminé (le
+        // rebond s'arrête).
+        readonly property bool windowShown: Boolean(model.IsWindow)
+            || Boolean(model.IsGroupParent)
+        onWindowShownChanged: {
+            if (windowShown) {
+                root.clearLaunching(launcherTarget);
+            }
+        }
         readonly property int childCount: Number(model.ChildCount)
         readonly property bool pinned: Boolean(model.HasLauncher)
             || root.launcherExists(model)
@@ -3841,7 +3910,7 @@ PlasmoidItem {
         isActive: appGroupLeader
             ? root.groupHasRuntimeState(appGroup, "active")
             : taskIsActive
-        isStarting: Boolean(model.IsStartup)
+        isStarting: Boolean(model.IsStartup) || root.isLaunching(launcherTarget)
         launchAnimation: root.launchAnimation
         clickBounceHeight: root.clickBounceHeight
         launchBounceHeight: root.launchBounceHeight
@@ -3986,6 +4055,9 @@ PlasmoidItem {
             scheduleGeometryPublish();
             root.scheduleTaskLayoutRefresh();
             syncStartupBounceCount();
+            if (windowShown) {
+                root.clearLaunching(launcherTarget);
+            }
         }
         Component.onDestruction: {
             if (previewCountedAsOpen) {

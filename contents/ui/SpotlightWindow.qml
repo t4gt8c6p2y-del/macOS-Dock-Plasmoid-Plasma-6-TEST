@@ -77,6 +77,10 @@ Window {
     // travers). Le Spotlight est toujours sombre.
     readonly property color pillBase: Qt.rgba(0.10, 0.10, 0.12, 0.70)
     readonly property color pillBaseHover: Qt.rgba(0.22, 0.22, 0.25, 0.78)
+    // Part du texte qui défile derrière la barre pour écrire et le « + » vue à travers
+    // le verre. Le texte blanc éclairait le verre là où il passait : la barre n'avait
+    // plus la même brillance partout. Il n'en reste qu'une trace.
+    readonly property real fieldSceneGain: 0.15
 
     signal favoritesChangeRequested(var ids)
     signal assistantRequested(bool freshConversation)
@@ -1466,14 +1470,14 @@ Window {
         "tint": Qt.vector4d(0, 0, 0.004, 0.45),
         // Le verre de la barre de recherche de l'application Réglages : même
         // shader, même flou et même teinte (curseur « Liquid Glass »). Un voile noir
-        // (underlay, 65 %) assombrit le fond avant le verre, jusqu'en bas de la
+        // (underlay, 72 %) assombrit le fond avant le verre, jusqu'en bas de la
         // barre ; le noir du haut (voir plus bas) fait le reste. Le liseré est dessiné par la barre elle-même, par
         // dessus le noir (slabBorder: false : pas de liseré dans le verre).
         "slab": true,
         "slabBlur": uiGlassBlur,
         "slabTintMul": 1,
         "slabBorder": false,
-        "underlay": Qt.rgba(0, 0, 0.004, 0.65)
+        "underlay": Qt.rgba(0, 0, 0.004, 0.72)
     })
     readonly property var liveWindows: liveBackdrop ? backdropWindows : []
 
@@ -1631,35 +1635,45 @@ Window {
             }
 
             // Le noir du haut, par-dessus le verre. Avec le verre de Réglages : noir
-            // plein sur les presque 60 % du haut, de moins en moins sombre jusqu'aux
-            // trois quarts de la barre ; le dernier quart n'a que le voile léger du
-            // fond (underlay) : on y voit l'arrière-plan à travers le verre. Sans lui
-            // (secours) : noir plein sur le quart du haut, puis il s'efface vers le
-            // bas, où le fond reste assombri.
+            // plein tout en haut, puis un dégradé continu, de plus en plus sombre en
+            // montant, qui s'éteint aux trois quarts de la barre (courbe douce : aucun
+            // palier, donc pas de passage brutal du clair au sombre). Le dernier quart
+            // n'a que le voile du fond (underlay) : on y voit l'arrière-plan à travers
+            // le verre. Sans le verre (secours) : noir plein sur le quart du haut, puis
+            // il s'efface vers le bas, où le fond reste assombri.
             Rectangle {
                 id: barShade
 
                 readonly property bool glass: barBackdrop.slabActive
 
+                // Opacité du noir à la hauteur y (0 = haut, 1 = bas de la barre).
+                function alphaAt(y) {
+                    if (glass) {
+                        // Un peu plus sombre qu'une descente linéaire : le noir reste
+                        // dense plus longtemps, puis décroît sans cassure.
+                        return y >= 0.75 ? 0 : Math.pow(1 - y / 0.75, 0.7);
+                    }
+                    if (y <= 0.25) {
+                        return 1;
+                    }
+                    return y >= 0.95 ? 0.15 : 1 - 0.85 * (y - 0.25) / 0.7;
+                }
+
                 anchors.fill: parent
                 radius: win.barHeight / 2
                 gradient: Gradient {
-                    GradientStop {
-                        position: 0.00
-                        color: Qt.rgba(0, 0, 0.004, 1)
-                    }
-                    GradientStop {
-                        position: barShade.glass ? 0.58 : 0.25
-                        color: Qt.rgba(0, 0, 0.004, 1)
-                    }
-                    GradientStop {
-                        position: barShade.glass ? 0.75 : 0.95
-                        color: Qt.rgba(0, 0, 0.004, barShade.glass ? 0 : 0.15)
-                    }
-                    GradientStop {
-                        position: 1.00
-                        color: Qt.rgba(0, 0, 0.004, barShade.glass ? 0 : 0.15)
-                    }
+                    GradientStop { position: 0.00; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(0.00)) }
+                    GradientStop { position: 0.08; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(0.08)) }
+                    GradientStop { position: 0.16; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(0.16)) }
+                    GradientStop { position: 0.24; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(0.24)) }
+                    GradientStop { position: 0.32; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(0.32)) }
+                    GradientStop { position: 0.40; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(0.40)) }
+                    GradientStop { position: 0.48; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(0.48)) }
+                    GradientStop { position: 0.56; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(0.56)) }
+                    GradientStop { position: 0.64; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(0.64)) }
+                    GradientStop { position: 0.72; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(0.72)) }
+                    GradientStop { position: 0.76; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(0.76)) }
+                    GradientStop { position: 1.00; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(1.00)) }
                 }
             }
 
@@ -3260,6 +3274,7 @@ Window {
                     // Verre de Réglages : même shader et même flou que sa barre de recherche.
                     GlassPill {
                         scene: compactTranscript
+                        sceneGain: win.fieldSceneGain
                         dark: true
                         baseColor: (plusMouse.containsMouse || moreMenu.opened) ? win.pillBaseHover : win.pillBase
                         blurValue: win.uiGlassBlur
@@ -3313,7 +3328,7 @@ Window {
                     // barre a le focus (il l'avait presque toujours : blanc et opaque).
                     GlassPill {
                         scene: compactTranscript
-                        sceneGain: 0.5
+                        sceneGain: win.fieldSceneGain
                         dark: true
                         baseColor: win.pillBase
                         blurValue: win.uiGlassBlur

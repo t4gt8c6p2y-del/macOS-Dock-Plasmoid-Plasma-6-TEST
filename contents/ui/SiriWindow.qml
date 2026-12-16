@@ -42,6 +42,14 @@ Window {
     // relief : voir glassRelief), gris très sombre en mode sombre.
     readonly property color pillBase: lightMode ? Qt.rgba(1, 1, 1, 0.6) : Qt.rgba(0.14, 0.14, 0.16, 0.75)
     readonly property color pillBaseHover: lightMode ? Qt.rgba(1, 1, 1, 0.85) : Qt.rgba(0.24, 0.24, 0.27, 0.80)
+    // Barre pour écrire et bouton « + » : exactement le même fond (ils n'avaient pas la
+    // même brillance). En mode clair, un gris très clair plutôt qu'un blanc franc, qui
+    // faisait un aplat blanc et opaque ; le verre l'éclaircit encore.
+    readonly property color fieldBase: lightMode ? Qt.rgba(0.86, 0.86, 0.89, 1) : pillBase
+    readonly property color fieldBaseHover: lightMode ? Qt.rgba(0.90, 0.90, 0.93, 1) : pillBaseHover
+    // Part du texte qui défile derrière ces deux éléments vue à travers le verre : le
+    // texte éclairait ou assombrissait le verre là où il passait.
+    readonly property real fieldSceneGain: 0.15
     // Relief du verre sur fond blanc : bords légèrement assombris (flatInner 0) et
     // ombre douce. Sans cela, le verre blanc sur un fond blanc ressemble à un aplat.
     readonly property real glassFlatInner: lightMode ? 0 : 1
@@ -1659,9 +1667,9 @@ Window {
                 // fait un aplat.
                 GlassPill {
                     scene: transcript
-                    sceneGain: 0.5
+                    sceneGain: win.fieldSceneGain
                     dark: !win.lightMode
-                    baseColor: win.lightMode ? Qt.rgba(0.89, 0.89, 0.91, 1) : win.pillBase
+                    baseColor: win.fieldBase
                     blurValue: win.uiGlassBlur
                     cornerR: inputBar.radius
                     thickness: 18
@@ -1817,8 +1825,9 @@ Window {
         GlassPill {
             visible: tool.lensScene !== null && !tool.active
             scene: tool.lensScene
+            sceneGain: win.fieldSceneGain
             dark: !win.lightMode
-            baseColor: toolMouse.containsMouse ? win.pillBaseHover : win.pillBase
+            baseColor: toolMouse.containsMouse ? win.fieldBaseHover : win.fieldBase
             blurValue: win.uiGlassBlur
             thickness: 16
             flatInner: win.glassFlatInner
