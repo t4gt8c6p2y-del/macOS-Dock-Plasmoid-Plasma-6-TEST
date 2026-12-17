@@ -202,7 +202,6 @@ Window {
     onCornerRadiusChanged: glassTimer.restart()
     onSidebarBlurChanged: glassTimer.restart()
     onSidebarWidthChanged: glassTimer.restart()
-    onHeightChanged: glassTimer.restart()
 
     // Hauteur de coin à laisser libre au bord d'un contenu coupé par un
     // rectangle : si ce rectangle est à `distance` px du côté de la fenêtre, il
