@@ -32,6 +32,13 @@ class DockMenu : public QObject
     // Vitesse de l'animation d'ouverture et de fermeture (1 = normale).
     Q_PROPERTY(qreal animationSpeed READ animationSpeed WRITE setAnimationSpeed
                NOTIFY animationSpeedChanged)
+    // Rayon des angles du menu, en pixels (0 = rayon du thème, ou 20 pour un menu
+    // ouvert depuis un bouton).
+    Q_PROPERTY(qreal cornerRadius READ cornerRadius WRITE setCornerRadius
+               NOTIFY cornerRadiusChanged)
+    // Rayon du surlignage de l'entrée survolée (négatif = celui du style).
+    Q_PROPERTY(qreal itemCornerRadius READ itemCornerRadius WRITE setItemCornerRadius
+               NOTIFY itemCornerRadiusChanged)
 
 public:
     explicit DockMenu(QObject *parent = nullptr);
@@ -46,6 +53,22 @@ public:
         if (m_speed != speed) {
             m_speed = speed;
             Q_EMIT animationSpeedChanged();
+        }
+    }
+    qreal cornerRadius() const { return m_cornerRadius; }
+    void setCornerRadius(qreal radius)
+    {
+        if (m_cornerRadius != radius) {
+            m_cornerRadius = radius;
+            Q_EMIT cornerRadiusChanged();
+        }
+    }
+    qreal itemCornerRadius() const { return m_itemRadius; }
+    void setItemCornerRadius(qreal radius)
+    {
+        if (m_itemRadius != radius) {
+            m_itemRadius = radius;
+            Q_EMIT itemCornerRadiusChanged();
         }
     }
 
@@ -81,6 +104,8 @@ Q_SIGNALS:
     void closed();
     void visibleChanged();
     void animationSpeedChanged();
+    void cornerRadiusChanged();
+    void itemCornerRadiusChanged();
 
 private:
     void addItems(QMenu *menu, const QVariantList &items);
@@ -91,4 +116,6 @@ private:
     bool m_rim = true;
     bool m_animated = false;
     qreal m_speed = 1.0;
+    qreal m_cornerRadius = 0;
+    qreal m_itemRadius = -1;
 };

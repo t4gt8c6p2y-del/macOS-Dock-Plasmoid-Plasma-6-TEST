@@ -1668,3 +1668,47 @@ msgstr "Ihre Modelle"
 #: contents/ui/ConfigGeneral.qml
 msgid "Groq runs open models (Llama, GPT-OSS…) very fast. The free plan has per-minute and per-day limits for each model, with no card required. Every model your key can use also appears in the “…” menu of Spotlight and in Siri AI. Groq does not search the web here."
 msgstr "Groq führt offene Modelle (Llama, GPT-OSS …) sehr schnell aus. Der kostenlose Tarif hat pro Modell Limits pro Minute und pro Tag, ohne Karte. Jedes Modell, das Ihr Schlüssel nutzen kann, erscheint auch im „…“-Menü von Spotlight und in Siri KI. Groq sucht hier nicht im Web."
+
+#: contents/ui/ConfigGeneral.qml
+msgid "Sidebar:"
+msgstr "Seitenleiste:"
+
+#: contents/ui/ConfigGeneral.qml
+msgid "Blur what is behind the sidebar"
+msgstr "Alles hinter der Seitenleiste weichzeichnen"
+
+#: contents/ui/ConfigGeneral.qml
+msgid "Like the sidebar of the Settings application: only the sidebar of the Siri AI window is translucent and blurs the windows and the wallpaper behind it. The right pane stays opaque. The strength of the blur is the one of the KWin blur effect."
+msgstr "Wie die Seitenleiste der Einstellungen-Anwendung: Nur die Seitenleiste des Siri-KI-Fensters ist durchscheinend und zeichnet die dahinterliegenden Fenster und den Hintergrund weich. Der rechte Bereich bleibt undurchsichtig. Die Stärke der Unschärfe ist die des KWin-Unschärfeeffekts."
+
+#: contents/ui/ConfigGeneral.qml
+msgid "Menu corners"
+msgstr "Menüecken"
+
+#: contents/ui/ConfigGeneral.qml
+msgid "The same corners for all the menus: the “…” menus and right-click menus of Spotlight and Siri AI, and the menus of the Dock. Reopen a menu to see the change."
+msgstr "Dieselben Ecken für alle Menüs: die „…“-Menüs und Kontextmenüs von Spotlight und Siri KI sowie die Menüs des Docks. Öffnen Sie ein Menü erneut, um die Änderung zu sehen."
+
+#: contents/ui/ConfigGeneral.qml
+msgid "Menu corners:"
+msgstr "Menüecken:"
+
+#: contents/ui/ConfigGeneral.qml
+msgid "Hovered entry:"
+msgstr "Überfahrener Eintrag:"
+
+#: contents/ui/ConfigGeneral.qml
+msgid "Same corners as its menu"
+msgstr "Dieselben Ecken wie sein Menü"
+
+#: contents/ui/ConfigGeneral.qml
+msgid "Hover corners:"
+msgstr "Ecken beim Überfahren:"
+
+#: contents/ui/ConfigGeneral.qml
+msgid "The highlight drawn on the menu entry under the pointer. Its corners cannot be rounder than half the height of an entry."
+msgstr "Die Hervorhebung des Menüeintrags unter dem Zeiger. Ihre Ecken können nicht runder sein als die halbe Höhe eines Eintrags."
+
+#: contents/ui/ConfigGeneral.qml
+msgid "Reset menu corners"
+msgstr "Menüecken zurücksetzen"

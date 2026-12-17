@@ -10,6 +10,7 @@
 #include <QtMath>
 #include <QEasingCurve>
 #include <QPaintEvent>
+#include <QPalette>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPainterPathStroker>
@@ -108,11 +109,17 @@ public:
     // « None » : même fond et même liseré, sans pointe (menu du Dock, sous-menus).
     enum class TailSide { Bottom, Top, Left, Right, None };
 
-    explicit BubbleMenu(TailSide side, QWidget *parent = nullptr)
+    // radius : rayon des angles du menu (0 = celui du thème, ou 20 pour un menu
+    // ouvert depuis un bouton). itemRadius : rayon du surlignage de l'entrée
+    // survolée (négatif = celui du style, Kvantum).
+    explicit BubbleMenu(TailSide side, qreal radius = 0, qreal itemRadius = -1,
+                        QWidget *parent = nullptr)
         : PositionedMenu(parent)
         , m_side(side)
         , m_theme(GlassTheme::load())
     {
+        m_radius = radius;
+        m_itemRadius = itemRadius;
         // KWin arrondit les coins de la fenêtre avec le rayon des popups du
         // thème (grand). Si le contour de la bulle est plus droit que cela, ses
         // angles sortent de la forme arrondie par KWin et sont rognés (plus de
@@ -446,6 +453,27 @@ protected:
             QStyleOptionMenuItem option;
             initStyleOption(&option, action);
             option.rect = itemRect;
+            if (m_itemRadius >= 0 && (option.state & QStyle::State_Selected)
+                && (option.state & QStyle::State_Enabled)) {
+                // Surlignage de l'entrée survolée dessiné ici, avec le rayon
+                // choisi (le style Kvantum a ses propres angles). Le style ne
+                // dessine alors que le texte, dans la couleur du texte surligné.
+                const QRectF highlight = QRectF(itemRect).adjusted(4, 1, -4, -1);
+                const qreal radius = qMin<qreal>(m_itemRadius,
+                                                 qMin(highlight.width(), highlight.height()) / 2);
+                painter.save();
+                painter.setPen(Qt::NoPen);
+                painter.setBrush(palette().color(QPalette::Highlight));
+                painter.drawRoundedRect(highlight, radius, radius);
+                painter.restore();
+                option.state &= ~QStyle::State_Selected;
+                const QColor text = palette().color(QPalette::HighlightedText);
+                for (QPalette::ColorGroup group : {QPalette::Active, QPalette::Inactive}) {
+                    option.palette.setColor(group, QPalette::Text, text);
+                    option.palette.setColor(group, QPalette::ButtonText, text);
+                    option.palette.setColor(group, QPalette::WindowText, text);
+                }
+            }
             painter.drawControl(QStyle::CE_MenuItem, option);
         }
     }
@@ -696,6 +724,7 @@ private:
     bool m_animated = false;
     qreal m_speed = 1.0;
     qreal m_radius = 0;
+    qreal m_itemRadius = -1;
     bool m_hasButton = false;
     bool m_buttonRight = false;
     bool m_buttonBottom = false;
@@ -763,7 +792,8 @@ void DockMenu::addItems(QMenu *menu, const QVariantList &items)
 
         if (!children.isEmpty()) {
             // Même fond et même liseré que la bulle, sans pointe.
-            BubbleMenu *subMenu = new BubbleMenu(BubbleMenu::TailSide::None, menu);
+            BubbleMenu *subMenu = new BubbleMenu(BubbleMenu::TailSide::None,
+                                                 m_cornerRadius, m_itemRadius, menu);
             subMenu->setRim(m_rim);
             subMenu->setTitle(text);
             subMenu->setIcon(icon);
@@ -832,13 +862,13 @@ bool DockMenu::popup(QWindow *parentWindow, qreal x, qreal y,
             : direction == QLatin1String("right") ? BubbleMenu::TailSide::Left
             : direction == QLatin1String("left") ? BubbleMenu::TailSide::Right
             : BubbleMenu::TailSide::Bottom;
-        bubbleMenu = new BubbleMenu(side);
+        bubbleMenu = new BubbleMenu(side, m_cornerRadius, m_itemRadius);
         shapedMenu = bubbleMenu;
         positionedMenu = bubbleMenu;
         menu = bubbleMenu;
     } else {
         // Menu du Dock : même fond et même liseré que la bulle, sans pointe.
-        shapedMenu = new BubbleMenu(BubbleMenu::TailSide::None);
+        shapedMenu = new BubbleMenu(BubbleMenu::TailSide::None, m_cornerRadius, m_itemRadius);
         positionedMenu = shapedMenu;
         menu = positionedMenu;
     }
@@ -851,9 +881,10 @@ bool DockMenu::popup(QWindow *parentWindow, qreal x, qreal y,
     // Trace dans le journal (journalctl --user -b | grep "macOS Dock") : permet de
     // vérifier que cette version du module natif est bien celle qui tourne.
     qInfo().noquote() << "macOS Dock: native menu, animated from button =" << m_animated
-                      << "(module 63)";
-    if (m_animated) {
-        // Même fond que les menus de KDE (verre + flou de KWin).
+                      << "(module 76)";
+    if (m_animated && m_cornerRadius <= 0) {
+        // Même fond que les menus de KDE (verre + flou de KWin). Sans réglage du
+        // rayon : 20 px ; avec le réglage, tous les menus ont le même rayon.
         shapedMenu->setCornerRadius(20);
     }
     if (!bubble) {

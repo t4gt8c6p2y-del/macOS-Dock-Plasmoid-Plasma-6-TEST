@@ -33,7 +33,14 @@ Window {
     property bool lightMode: true
     // Barre latérale : discussions en liste (vrai) ou en cartes (faux).
     property bool listMode: false
+    // Réglage « Flou de l'arrière-plan dans la barre latérale » : la barre latérale
+    // est translucente et KWin floute ce qu'il y a derrière elle (comme la barre
+    // latérale de l'application Réglages). Le volet de droite reste opaque.
+    property bool sidebarBlur: true
     property real menuAnimationSpeed: 1
+    // Angles des menus et du surlignage de l'entrée survolée (réglages de Spotlight).
+    property real menuCornerRadius: 20
+    property real menuItemCornerRadius: 20
     // Flou du Liquid Glass des barres et des boutons, comme la barre de recherche
     // de l'application Réglages : 0 = clair, 1 = dépoli (rayon = 9 px × valeur).
     property real uiGlassBlur: 0.12
@@ -45,11 +52,11 @@ Window {
     // Barre pour écrire et bouton « + » : exactement le même fond (ils n'avaient pas la
     // même brillance). En mode clair, un gris très clair plutôt qu'un blanc franc, qui
     // faisait un aplat blanc et opaque ; le verre l'éclaircit encore.
-    readonly property color fieldBase: lightMode ? Qt.rgba(0.86, 0.86, 0.89, 1) : pillBase
-    readonly property color fieldBaseHover: lightMode ? Qt.rgba(0.90, 0.90, 0.93, 1) : pillBaseHover
+    readonly property color fieldBase: lightMode ? Qt.rgba(0.88, 0.88, 0.90, 1) : Qt.rgba(0.18, 0.18, 0.20, 0.75)
+    readonly property color fieldBaseHover: lightMode ? Qt.rgba(0.92, 0.92, 0.94, 1) : Qt.rgba(0.27, 0.27, 0.30, 0.80)
     // Part du texte qui défile derrière ces deux éléments vue à travers le verre : le
     // texte éclairait ou assombrissait le verre là où il passait.
-    readonly property real fieldSceneGain: 0.15
+    readonly property real fieldSceneGain: 0.3
     // Relief du verre sur fond blanc : bords légèrement assombris (flatInner 0) et
     // ombre douce. Sans cela, le verre blanc sur un fond blanc ressemble à un aplat.
     readonly property real glassFlatInner: lightMode ? 0 : 1
@@ -58,6 +65,10 @@ Window {
     readonly property color accent: "#0A84FF"
     // --- Palette (sombre ou claire) ---
     readonly property color sidebarColor: lightMode ? "#D7D3D0" : "#161618"
+    // Barre latérale quand l'arrière-plan est flouté : un simple voile translucent
+    // (mêmes valeurs que la barre latérale de Réglages) au-dessus du flou de KWin.
+    readonly property color sidebarGlass: lightMode
+        ? Qt.rgba(0.94, 0.94, 0.96, 0.60) : Qt.rgba(0.17, 0.17, 0.18, 0.55)
     readonly property color paneColor: lightMode ? "#FFFFFF" : "#000000"
     readonly property color ink: lightMode ? "#1D1D1F" : "#F5F5F7"
     readonly property color inkSoft: lightMode ? Qt.rgba(0, 0, 0, 0.5) : Qt.rgba(1, 1, 1, 0.55)
@@ -125,16 +136,41 @@ Window {
     // noir (toute la fenêtre, mêmes coins) : le liseré tombe alors sur le bord.
     property string glassKey: ""
 
+    // Zone floutée par KWin : la barre latérale seule, coins arrondis à gauche
+    // seulement (le fond est inséré de 1 px, voir « frame »).
+    function sidebarRects() {
+        var inset = ownEdges && !maximized ? 1 : 0;
+        var side = Math.round(sidebarWidth);
+        var half = Math.round(side / 2);
+        var tall = Math.round(height) - 2 * inset;
+        return [
+            { "x": inset, "y": inset, "width": side - inset, "height": tall,
+                "radius": Math.round(Math.max(0, cornerRadius - inset)) },
+            // Rectangle droit sur la moitié de droite : coins de droite carrés.
+            { "x": half, "y": inset, "width": side - half, "height": tall, "radius": 0 }
+        ];
+    }
+
     function updateGlass(force) {
         if (!visible) {
             return;
         }
         if (ownEdges) {
-            // Les bords sont dessinés ici : KWin ne trace rien.
-            if (glassKey !== "own") {
-                glassKey = "own";
-                glassBlur.clear(win);
+            if (!sidebarBlur) {
+                // Les bords sont dessinés ici : KWin ne trace rien.
+                if (glassKey !== "own") {
+                    glassKey = "own";
+                    glassBlur.clear(win);
+                }
+                return;
             }
+            var sideRects = sidebarRects();
+            var sideKey = "side" + JSON.stringify(sideRects);
+            if (!force && sideKey === glassKey) {
+                return;
+            }
+            glassKey = sideKey;
+            glassBlur.apply(win, sideRects);
             return;
         }
         var rects = [{ "x": 0, "y": 0, "width": Math.round(width),
@@ -164,6 +200,9 @@ Window {
     }
 
     onCornerRadiusChanged: glassTimer.restart()
+    onSidebarBlurChanged: glassTimer.restart()
+    onSidebarWidthChanged: glassTimer.restart()
+    onHeightChanged: glassTimer.restart()
 
     // Hauteur de coin à laisser libre au bord d'un contenu coupé par un
     // rectangle : si ce rectangle est à `distance` px du côté de la fenêtre, il
@@ -734,7 +773,9 @@ Window {
     Rectangle {
         id: edgeRing
 
-        visible: win.ownEdges && !win.maximized
+        // Barre latérale translucente : ce dégradé se verrait à travers elle, le
+        // liseré est alors dessiné par edgeRingFlat.
+        visible: win.ownEdges && !win.maximized && !win.sidebarBlur
         // Apparaît en fondu avec la fenêtre (voir « appear »).
         opacity: frame.opacity
         anchors.fill: parent
@@ -746,6 +787,20 @@ Window {
         }
     }
 
+    // Liseré quand la barre latérale est translucente : un vrai contour de 1 px
+    // (d'une seule teinte), sans rien derrière la barre latérale.
+    Rectangle {
+        id: edgeRingFlat
+
+        visible: win.ownEdges && !win.maximized && win.sidebarBlur
+        opacity: frame.opacity
+        anchors.fill: parent
+        radius: win.cornerRadius
+        color: "transparent"
+        border.width: 1
+        border.color: win.lightMode ? Qt.rgba(0, 0, 0, 0.16) : Qt.rgba(1, 1, 1, 0.26)
+    }
+
     Rectangle {
         id: frame
 
@@ -753,7 +808,7 @@ Window {
         anchors.margins: win.ownEdges && !win.maximized ? 1 : 0
         radius: Math.max(0, win.cornerRadius - anchors.margins)
         // Fond de la barre latérale ; le volet de droite est blanc (clair) ou noir (sombre).
-        color: win.sidebarColor
+        color: win.sidebarBlur ? win.sidebarGlass : win.sidebarColor
 
         Keys.onEscapePressed: win.closeSiri()
 
@@ -2050,6 +2105,8 @@ Window {
 
         window: win
         animationSpeed: win.menuAnimationSpeed
+        cornerRadius: win.menuCornerRadius
+        itemCornerRadius: win.menuItemCornerRadius
         onActivated: function (entryId) {
             win.handleMenu(entryId);
         }

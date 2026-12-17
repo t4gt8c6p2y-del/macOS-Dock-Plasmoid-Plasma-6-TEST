@@ -111,6 +111,9 @@ KCM.SimpleKCM {
     property alias cfg_spotlightMenuChroma: spotlightMenuChromaSlider.value
     property alias cfg_spotlightMenuSpec: spotlightMenuSpecSlider.value
     property alias cfg_spotlightMenuSpeed: spotlightMenuSpeedSlider.value
+    property alias cfg_menuCornerRadius: menuCornerRadiusSlider.value
+    property alias cfg_menuItemRadiusSame: menuItemRadiusSameCheck.checked
+    property alias cfg_menuItemCornerRadius: menuItemCornerRadiusSlider.value
     property alias cfg_siriIconImage: siriIconImageField.text
     property alias cfg_spotlightReplaceLauncher: replaceLauncherCheckBox.checked
     property var cfg_spotlightFavorites: []
@@ -122,6 +125,7 @@ KCM.SimpleKCM {
     property alias cfg_groqApiKey: groqKeyField.text
     property alias cfg_groqModel: groqModelField.text
     property alias cfg_siriTheme: siriThemeCombo.currentIndex
+    property alias cfg_siriSidebarBlur: siriSidebarBlurCheck.checked
     property alias cfg_glmModel: glmModelField.text
     property alias cfg_glmApiKey: glmKeyField.text
     property alias cfg_glmBaseUrl: glmBaseUrlField.text
@@ -218,6 +222,9 @@ KCM.SimpleKCM {
     property real cfg_spotlightMenuChromaDefault: 0.3
     property real cfg_spotlightMenuSpecDefault: 0.7
     property real cfg_spotlightMenuSpeedDefault: 1.0
+    property int cfg_menuCornerRadiusDefault: 20
+    property bool cfg_menuItemRadiusSameDefault: true
+    property int cfg_menuItemCornerRadiusDefault: 12
     property string cfg_siriIconImageDefault: ""
     property bool cfg_spotlightReplaceLauncherDefault: true
     property var cfg_spotlightFavoritesDefault: []
@@ -229,6 +236,7 @@ KCM.SimpleKCM {
     property string cfg_groqApiKeyDefault: ""
     property string cfg_groqModelDefault: "llama-3.3-70b-versatile"
     property int cfg_siriThemeDefault: 1
+    property bool cfg_siriSidebarBlurDefault: true
     property string cfg_glmModelDefault: "glm-5.3-flash-free"
     property string cfg_glmApiKeyDefault: ""
     property string cfg_glmBaseUrlDefault: "https://opencode.ai/inference/openai/v1"
@@ -279,7 +287,9 @@ KCM.SimpleKCM {
         "spotlightMenuBlur": [0, 64], "spotlightMenuThickness": [1, 80],
         "spotlightMenuRefraction": [0, 300], "spotlightMenuIor": [1, 4],
         "spotlightMenuChroma": [0, 1], "spotlightMenuSpec": [0, 1],
-        "spotlightMenuSpeed": [0.25, 4]
+        "spotlightMenuSpeed": [0.25, 4],
+        // Angles des menus et du surlignage de l'entrée survolée.
+        "menuCornerRadius": [4, 40], "menuItemCornerRadius": [0, 20]
     })
     // Réglages du verre du Spotlight (onglet « Spotlight ») : remis à zéro avec
     // « Réinitialiser ».
@@ -299,7 +309,8 @@ KCM.SimpleKCM {
         "useThemeIndicatorColor", "borderColorFromWallpaper",
         "liveBackdrop",
         // Case « Liquid Glass » du Dock, verre temps réel et lanceur du Spotlight.
-        "glassManage", "spotlightLiveBackdrop", "spotlightReplaceLauncher"
+        "glassManage", "spotlightLiveBackdrop", "spotlightReplaceLauncher",
+        "menuItemRadiusSame"
     ]
     // Images choisies (chemins) : copiées avec le style.
     readonly property var styleStringKeys: [
@@ -311,7 +322,7 @@ KCM.SimpleKCM {
     readonly property var styleAiNumberKeys: ({
         "aiProvider": [0, 3], "glmBackend": [0, 1], "siriTheme": [0, 1]
     })
-    readonly property var styleAiBooleanKeys: ["geminiWebSearch"]
+    readonly property var styleAiBooleanKeys: ["geminiWebSearch", "siriSidebarBlur"]
     readonly property var styleAiStringKeys: ["geminiModel", "groqModel", "glmModel",
         "glmBaseUrl", "customAiName", "customAiUrl", "customAiModel"]
     // Contenu du Dock (icônes épinglées, groupes, dossiers) : copié et collé
@@ -2120,6 +2131,78 @@ KCM.SimpleKCM {
 
                 Kirigami.Separator {
                     Kirigami.FormData.isSection: true
+                    Kirigami.FormData.label: i18n("Menu corners")
+                }
+
+                QQC2.Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.WordWrap
+                    text: i18n("The same corners for all the menus: the “…” menus and right-click menus of Spotlight and Siri AI, and the menus of the Dock. Reopen a menu to see the change.")
+                    opacity: 0.78
+                }
+
+                RowLayout {
+                    Kirigami.FormData.label: i18n("Menu corners:")
+
+                    QQC2.Slider {
+                        id: menuCornerRadiusSlider
+                        Layout.fillWidth: true
+                        from: 4
+                        to: 40
+                        stepSize: 1
+                        live: true
+                    }
+
+                    QQC2.Label {
+                        text: Math.round(menuCornerRadiusSlider.value) + i18n(" px")
+                    }
+                }
+
+                QQC2.CheckBox {
+                    id: menuItemRadiusSameCheck
+
+                    Kirigami.FormData.label: i18n("Hovered entry:")
+                    text: i18n("Same corners as its menu")
+                }
+
+                RowLayout {
+                    Kirigami.FormData.label: i18n("Hover corners:")
+                    enabled: !menuItemRadiusSameCheck.checked
+
+                    QQC2.Slider {
+                        id: menuItemCornerRadiusSlider
+                        Layout.fillWidth: true
+                        from: 0
+                        to: 20
+                        stepSize: 1
+                        live: true
+                    }
+
+                    QQC2.Label {
+                        text: Math.round(menuItemCornerRadiusSlider.value) + i18n(" px")
+                    }
+                }
+
+                QQC2.Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.WordWrap
+                    text: i18n("The highlight drawn on the menu entry under the pointer. Its corners cannot be rounder than half the height of an entry.")
+                    opacity: 0.78
+                }
+
+                QQC2.Button {
+                    Kirigami.FormData.label: ""
+                    icon.name: "edit-reset"
+                    text: i18n("Reset menu corners")
+                    onClicked: {
+                        menuCornerRadiusSlider.value = configPage.cfg_menuCornerRadiusDefault;
+                        menuItemRadiusSameCheck.checked = configPage.cfg_menuItemRadiusSameDefault;
+                        menuItemCornerRadiusSlider.value = configPage.cfg_menuItemCornerRadiusDefault;
+                    }
+                }
+
+                Kirigami.Separator {
+                    Kirigami.FormData.isSection: true
                     Kirigami.FormData.label: i18n("Border")
                 }
 
@@ -2185,6 +2268,20 @@ KCM.SimpleKCM {
                     Layout.fillWidth: true
                     wrapMode: Text.WordWrap
                     text: i18n("Colors of the Siri AI application window. The Spotlight keeps its own glass look.")
+                    opacity: 0.78
+                }
+
+                QQC2.CheckBox {
+                    id: siriSidebarBlurCheck
+
+                    Kirigami.FormData.label: i18n("Sidebar:")
+                    text: i18n("Blur what is behind the sidebar")
+                }
+
+                QQC2.Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.WordWrap
+                    text: i18n("Like the sidebar of the Settings application: only the sidebar of the Siri AI window is translucent and blurs the windows and the wallpaper behind it. The right pane stays opaque. The strength of the blur is the one of the KWin blur effect.")
                     opacity: 0.78
                 }
 

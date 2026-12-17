@@ -159,6 +159,14 @@ PlasmoidItem {
     // Vitesse d'agrandissement / réduction des menus de Spotlight et de Siri IA.
     readonly property real spotlightMenuSpeed: boundedNumber(
         Plasmoid.configuration.spotlightMenuSpeed, 1, 0.25, 4)
+    // Angles de tous les menus (Spotlight, Siri IA, Dock) et du surlignage de
+    // l'entrée survolée (par défaut les mêmes que le menu).
+    readonly property real menuCornerRadius: Math.round(boundedNumber(
+        Plasmoid.configuration.menuCornerRadius, 20, 4, 40))
+    readonly property real menuItemCornerRadius:
+        Plasmoid.configuration.menuItemRadiusSame === false
+            ? Math.round(boundedNumber(Plasmoid.configuration.menuItemCornerRadius, 12, 0, 20))
+            : menuCornerRadius
     // Curseur de flou 2 % .. 100 % -> rayon de 1 à 60 pixels.
     readonly property real glassBlurRadius: wallpaperBlur * 60
     readonly property real glassThickness: boundedNumber(
@@ -3728,6 +3736,8 @@ PlasmoidItem {
         property var entryLookup: ({})
 
         readonly property DockEffects.DockMenu nativeMenu: DockEffects.DockMenu {
+            cornerRadius: root.menuCornerRadius
+            itemCornerRadius: root.menuItemCornerRadius
             onTriggered: (entryId) => trackedMenu.activateEntry(entryId)
             onOpened: trackedMenu.noteOpened()
             onClosed: trackedMenu.noteClosed()
@@ -5606,6 +5616,8 @@ PlasmoidItem {
         menuChroma: root.spotlightMenuChroma
         menuSpec: root.spotlightMenuSpec
         menuAnimationSpeed: root.spotlightMenuSpeed
+        menuCornerRadius: root.menuCornerRadius
+        menuItemCornerRadius: root.menuItemCornerRadius
         uiGlassBlur: root.glassUiBlur
         assistantEnabled: root.showSiriButton
 
@@ -5640,7 +5652,10 @@ PlasmoidItem {
         lightMode: Math.round(root.boundedNumber(
             Plasmoid.configuration.siriTheme, 1, 0, 1)) === 1
         listMode: Plasmoid.configuration.siriListMode === true
+        sidebarBlur: Plasmoid.configuration.siriSidebarBlur !== false
         menuAnimationSpeed: root.spotlightMenuSpeed
+        menuCornerRadius: root.menuCornerRadius
+        menuItemCornerRadius: root.menuItemCornerRadius
         uiGlassBlur: root.glassUiBlur
         onListModeRequested: (value) => {
             Plasmoid.configuration.siriListMode = value;

@@ -68,6 +68,9 @@ Window {
     property real menuChroma: 0.3
     property real menuSpec: 0.7
     property real menuAnimationSpeed: 1
+    // Angles des menus et du surlignage de l'entrée survolée (réglages de Spotlight).
+    property real menuCornerRadius: 20
+    property real menuItemCornerRadius: 20
     // Flou du Liquid Glass des barres et des boutons, comme la barre de recherche
     // de l'application Réglages : 0 = clair, 1 = dépoli (rayon = 9 px × valeur).
     property real uiGlassBlur: 0.12
@@ -77,10 +80,14 @@ Window {
     // travers). Le Spotlight est toujours sombre.
     readonly property color pillBase: Qt.rgba(0.10, 0.10, 0.12, 0.70)
     readonly property color pillBaseHover: Qt.rgba(0.22, 0.22, 0.25, 0.78)
+    // Fond de la barre pour écrire et du « + » : un peu plus clair que les boutons du
+    // haut (la 75 était trop sombre, la 74 trop blanche : entre les deux).
+    readonly property color fieldBase: Qt.rgba(0.17, 0.17, 0.19, 0.74)
+    readonly property color fieldBaseHover: Qt.rgba(0.26, 0.26, 0.29, 0.80)
     // Part du texte qui défile derrière la barre pour écrire et le « + » vue à travers
-    // le verre. Le texte blanc éclairait le verre là où il passait : la barre n'avait
-    // plus la même brillance partout. Il n'en reste qu'une trace.
-    readonly property real fieldSceneGain: 0.15
+    // le verre. Trop de texte éclairait le verre là où il passait (brillance inégale),
+    // trop peu le rendait sombre : valeur intermédiaire entre la 74 et la 75.
+    readonly property real fieldSceneGain: 0.3
 
     signal favoritesChangeRequested(var ids)
     signal assistantRequested(bool freshConversation)
@@ -1470,14 +1477,14 @@ Window {
         "tint": Qt.vector4d(0, 0, 0.004, 0.45),
         // Le verre de la barre de recherche de l'application Réglages : même
         // shader, même flou et même teinte (curseur « Liquid Glass »). Un voile noir
-        // (underlay, 72 %) assombrit le fond avant le verre, jusqu'en bas de la
+        // (underlay, 80 %) assombrit le fond avant le verre, jusqu'en bas de la
         // barre ; le noir du haut (voir plus bas) fait le reste. Le liseré est dessiné par la barre elle-même, par
         // dessus le noir (slabBorder: false : pas de liseré dans le verre).
         "slab": true,
         "slabBlur": uiGlassBlur,
         "slabTintMul": 1,
         "slabBorder": false,
-        "underlay": Qt.rgba(0, 0, 0.004, 0.72)
+        "underlay": Qt.rgba(0, 0, 0.004, 0.80)
     })
     readonly property var liveWindows: liveBackdrop ? backdropWindows : []
 
@@ -1649,9 +1656,10 @@ Window {
                 // Opacité du noir à la hauteur y (0 = haut, 1 = bas de la barre).
                 function alphaAt(y) {
                     if (glass) {
-                        // Un peu plus sombre qu'une descente linéaire : le noir reste
-                        // dense plus longtemps, puis décroît sans cassure.
-                        return y >= 0.75 ? 0 : Math.pow(1 - y / 0.75, 0.7);
+                        // Nettement plus sombre qu'une descente linéaire : le noir reste
+                        // dense longtemps, puis décroît sans cassure (dégradé continu,
+                        // nul aux trois quarts).
+                        return y >= 0.75 ? 0 : Math.pow(1 - y / 0.75, 0.45);
                     }
                     if (y <= 0.25) {
                         return 1;
@@ -3276,7 +3284,7 @@ Window {
                         scene: compactTranscript
                         sceneGain: win.fieldSceneGain
                         dark: true
-                        baseColor: (plusMouse.containsMouse || moreMenu.opened) ? win.pillBaseHover : win.pillBase
+                        baseColor: (plusMouse.containsMouse || moreMenu.opened) ? win.fieldBaseHover : win.fieldBase
                         blurValue: win.uiGlassBlur
                         thickness: 16
                     }
@@ -3330,7 +3338,7 @@ Window {
                         scene: compactTranscript
                         sceneGain: win.fieldSceneGain
                         dark: true
-                        baseColor: win.pillBase
+                        baseColor: win.fieldBase
                         blurValue: win.uiGlassBlur
                         thickness: 18
                     }
@@ -3558,6 +3566,8 @@ Window {
 
         window: win
         animationSpeed: win.menuAnimationSpeed
+        cornerRadius: win.menuCornerRadius
+        itemCornerRadius: win.menuItemCornerRadius
         onActivated: function (entryId) {
             win.handleMoreMenu(entryId);
         }
@@ -3569,6 +3579,8 @@ Window {
 
         window: win
         animationSpeed: win.menuAnimationSpeed
+        cornerRadius: win.menuCornerRadius
+        itemCornerRadius: win.menuItemCornerRadius
         onActivated: function (entryId) {
             win.handleContextMenu(entryId);
         }

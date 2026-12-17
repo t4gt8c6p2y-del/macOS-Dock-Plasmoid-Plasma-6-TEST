@@ -328,6 +328,23 @@
     <entry name="siriTheme" type="Int">
       <default>1</default>
     </entry>
+    <!-- Angles des menus (Spotlight, Siri IA, Dock) : rayon commun en pixels. -->
+    <entry name="menuCornerRadius" type="Int">
+      <default>20</default>
+    </entry>
+    <!-- Surlignage de l'entrée survolée : mêmes angles que le menu (vrai) ou
+         son propre rayon (faux). -->
+    <entry name="menuItemRadiusSame" type="Bool">
+      <default>true</default>
+    </entry>
+    <entry name="menuItemCornerRadius" type="Int">
+      <default>12</default>
+    </entry>
+    <!-- Siri IA : flou de ce qu'il y a derrière la barre latérale seulement (comme
+         l'application Réglages). -->
+    <entry name="siriSidebarBlur" type="Bool">
+      <default>true</default>
+    </entry>
     <!-- Barre latérale de Siri IA : faux = cartes (icônes), vrai = liste. -->
     <entry name="siriListMode" type="Bool">
       <default>false</default>

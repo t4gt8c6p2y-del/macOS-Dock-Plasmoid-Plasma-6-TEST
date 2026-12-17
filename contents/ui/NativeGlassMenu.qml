@@ -22,6 +22,10 @@ QtObject {
     property Item anchorItem: null
     // Vitesse d'agrandissement / réduction (1 = normale).
     property real animationSpeed: 1
+    // Angles du menu et du surlignage de l'entrée survolée, en pixels (réglages
+    // de l'onglet Spotlight). 0 / -1 : ceux du thème et du style.
+    property real cornerRadius: 0
+    property real itemCornerRadius: -1
 
     signal activated(string entryId)
     signal dismissed()
@@ -112,6 +116,8 @@ QtObject {
 
     readonly property DockEffects.DockMenu nativeMenu: DockEffects.DockMenu {
         animationSpeed: menu.animationSpeed
+        cornerRadius: menu.cornerRadius
+        itemCornerRadius: menu.itemCornerRadius
         onTriggered: (entryId) => menu.activated(entryId)
         onOpened: menu.opened = true
         onClosed: {
