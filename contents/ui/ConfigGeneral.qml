@@ -222,9 +222,9 @@ KCM.SimpleKCM {
     property real cfg_spotlightMenuChromaDefault: 0.3
     property real cfg_spotlightMenuSpecDefault: 0.7
     property real cfg_spotlightMenuSpeedDefault: 1.0
-    property int cfg_menuCornerRadiusDefault: 20
-    property bool cfg_menuItemRadiusSameDefault: true
-    property int cfg_menuItemCornerRadiusDefault: 12
+    property int cfg_menuCornerRadiusDefault: 14
+    property bool cfg_menuItemRadiusSameDefault: false
+    property int cfg_menuItemCornerRadiusDefault: 8
     property string cfg_siriIconImageDefault: ""
     property bool cfg_spotlightReplaceLauncherDefault: true
     property var cfg_spotlightFavoritesDefault: []

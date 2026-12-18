@@ -330,15 +330,15 @@
     </entry>
     <!-- Angles des menus (Spotlight, Siri IA, Dock) : rayon commun en pixels. -->
     <entry name="menuCornerRadius" type="Int">
-      <default>20</default>
+      <default>14</default>
     </entry>
     <!-- Surlignage de l'entrée survolée : mêmes angles que le menu (vrai) ou
          son propre rayon (faux). -->
     <entry name="menuItemRadiusSame" type="Bool">
-      <default>true</default>
+      <default>false</default>
     </entry>
     <entry name="menuItemCornerRadius" type="Int">
-      <default>12</default>
+      <default>8</default>
     </entry>
     <!-- Siri IA : flou de ce qu'il y a derrière la barre latérale seulement (comme
          l'application Réglages). -->

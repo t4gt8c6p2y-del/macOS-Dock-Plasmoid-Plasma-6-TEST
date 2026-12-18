@@ -162,10 +162,10 @@ PlasmoidItem {
     // Angles de tous les menus (Spotlight, Siri IA, Dock) et du surlignage de
     // l'entrée survolée (par défaut les mêmes que le menu).
     readonly property real menuCornerRadius: Math.round(boundedNumber(
-        Plasmoid.configuration.menuCornerRadius, 20, 4, 40))
+        Plasmoid.configuration.menuCornerRadius, 14, 4, 40))
     readonly property real menuItemCornerRadius:
-        Plasmoid.configuration.menuItemRadiusSame === false
-            ? Math.round(boundedNumber(Plasmoid.configuration.menuItemCornerRadius, 12, 0, 20))
+        Plasmoid.configuration.menuItemRadiusSame !== true
+            ? Math.round(boundedNumber(Plasmoid.configuration.menuItemCornerRadius, 8, 0, 20))
             : menuCornerRadius
     // Curseur de flou 2 % .. 100 % -> rayon de 1 à 60 pixels.
     readonly property real glassBlurRadius: wallpaperBlur * 60

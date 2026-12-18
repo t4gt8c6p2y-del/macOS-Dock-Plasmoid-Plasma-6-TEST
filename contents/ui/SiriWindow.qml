@@ -39,8 +39,8 @@ Window {
     property bool sidebarBlur: true
     property real menuAnimationSpeed: 1
     // Angles des menus et du surlignage de l'entrée survolée (réglages de Spotlight).
-    property real menuCornerRadius: 20
-    property real menuItemCornerRadius: 20
+    property real menuCornerRadius: 14
+    property real menuItemCornerRadius: 8
     // Flou du Liquid Glass des barres et des boutons, comme la barre de recherche
     // de l'application Réglages : 0 = clair, 1 = dépoli (rayon = 9 px × valeur).
     property real uiGlassBlur: 0.12
@@ -49,14 +49,9 @@ Window {
     // relief : voir glassRelief), gris très sombre en mode sombre.
     readonly property color pillBase: lightMode ? Qt.rgba(1, 1, 1, 0.6) : Qt.rgba(0.14, 0.14, 0.16, 0.75)
     readonly property color pillBaseHover: lightMode ? Qt.rgba(1, 1, 1, 0.85) : Qt.rgba(0.24, 0.24, 0.27, 0.80)
-    // Barre pour écrire et bouton « + » : exactement le même fond (ils n'avaient pas la
-    // même brillance). En mode clair, un gris très clair plutôt qu'un blanc franc, qui
-    // faisait un aplat blanc et opaque ; le verre l'éclaircit encore.
-    readonly property color fieldBase: lightMode ? Qt.rgba(0.88, 0.88, 0.90, 1) : Qt.rgba(0.18, 0.18, 0.20, 0.75)
-    readonly property color fieldBaseHover: lightMode ? Qt.rgba(0.92, 0.92, 0.94, 1) : Qt.rgba(0.27, 0.27, 0.30, 0.80)
-    // Part du texte qui défile derrière ces deux éléments vue à travers le verre : le
-    // texte éclairait ou assombrissait le verre là où il passait.
-    readonly property real fieldSceneGain: 0.3
+    // La barre pour écrire et le bouton « + » ont exactement le verre de la barre de
+    // recherche de la barre latérale (pillBase, même flou, même relief, même part de
+    // la scène vue à travers) : ils n'ont plus de réglage à eux.
     // Relief du verre sur fond blanc : bords légèrement assombris (flatInner 0) et
     // ombre douce. Sans cela, le verre blanc sur un fond blanc ressemble à un aplat.
     readonly property real glassFlatInner: lightMode ? 0 : 1
@@ -136,18 +131,20 @@ Window {
     // noir (toute la fenêtre, mêmes coins) : le liseré tombe alors sur le bord.
     property string glassKey: ""
 
-    // Zone floutée par KWin : la barre latérale seule, coins arrondis à gauche
-    // seulement (le fond est inséré de 1 px, voir « frame »).
+    // Zone floutée par KWin : la barre latérale, du bord de la fenêtre (liseré
+    // compris : aucune marge sans flou qui laisserait voir l'arrière-plan net) jusqu'un
+    // peu SOUS le volet de droite. Ce volet est opaque : le dépassement ne se voit
+    // pas, mais il évite toute bande non floutée entre les deux (arrondi de la
+    // largeur, pixel d'écran). Coins arrondis à gauche seulement.
     function sidebarRects() {
-        var inset = ownEdges && !maximized ? 1 : 0;
-        var side = Math.round(sidebarWidth);
+        var side = Math.ceil(sidebarWidth) + 4;
         var half = Math.round(side / 2);
-        var tall = Math.round(height) - 2 * inset;
+        var tall = Math.ceil(height);
+        var round = ownEdges && !maximized ? Math.round(cornerRadius) : 0;
         return [
-            { "x": inset, "y": inset, "width": side - inset, "height": tall,
-                "radius": Math.round(Math.max(0, cornerRadius - inset)) },
+            { "x": 0, "y": 0, "width": side, "height": tall, "radius": round },
             // Rectangle droit sur la moitié de droite : coins de droite carrés.
-            { "x": half, "y": inset, "width": side - half, "height": tall, "radius": 0 }
+            { "x": half, "y": 0, "width": side - half, "height": tall, "radius": 0 }
         ];
     }
 
@@ -1721,9 +1718,8 @@ Window {
                 // fait un aplat.
                 GlassPill {
                     scene: transcript
-                    sceneGain: win.fieldSceneGain
                     dark: !win.lightMode
-                    baseColor: win.fieldBase
+                    baseColor: win.pillBase
                     blurValue: win.uiGlassBlur
                     cornerR: inputBar.radius
                     thickness: 18
@@ -1879,9 +1875,8 @@ Window {
         GlassPill {
             visible: tool.lensScene !== null && !tool.active
             scene: tool.lensScene
-            sceneGain: win.fieldSceneGain
             dark: !win.lightMode
-            baseColor: toolMouse.containsMouse ? win.fieldBaseHover : win.fieldBase
+            baseColor: toolMouse.containsMouse ? win.pillBaseHover : win.pillBase
             blurValue: win.uiGlassBlur
             thickness: 16
             flatInner: win.glassFlatInner

@@ -69,8 +69,8 @@ Window {
     property real menuSpec: 0.7
     property real menuAnimationSpeed: 1
     // Angles des menus et du surlignage de l'entrée survolée (réglages de Spotlight).
-    property real menuCornerRadius: 20
-    property real menuItemCornerRadius: 20
+    property real menuCornerRadius: 14
+    property real menuItemCornerRadius: 8
     // Flou du Liquid Glass des barres et des boutons, comme la barre de recherche
     // de l'application Réglages : 0 = clair, 1 = dépoli (rayon = 9 px × valeur).
     property real uiGlassBlur: 0.12
@@ -80,14 +80,11 @@ Window {
     // travers). Le Spotlight est toujours sombre.
     readonly property color pillBase: Qt.rgba(0.10, 0.10, 0.12, 0.70)
     readonly property color pillBaseHover: Qt.rgba(0.22, 0.22, 0.25, 0.78)
-    // Fond de la barre pour écrire et du « + » : un peu plus clair que les boutons du
-    // haut (la 75 était trop sombre, la 74 trop blanche : entre les deux).
-    readonly property color fieldBase: Qt.rgba(0.17, 0.17, 0.19, 0.74)
-    readonly property color fieldBaseHover: Qt.rgba(0.26, 0.26, 0.29, 0.80)
-    // Part du texte qui défile derrière la barre pour écrire et le « + » vue à travers
-    // le verre. Trop de texte éclairait le verre là où il passait (brillance inégale),
-    // trop peu le rendait sombre : valeur intermédiaire entre la 74 et la 75.
-    readonly property real fieldSceneGain: 0.3
+    // Barre pour écrire et « + » de Siri IA : exactement le verre de la barre de
+    // recherche de la barre latérale de l'application Siri IA en mode sombre (mêmes
+    // valeurs que son pillBase), avec la même part de la scène vue à travers.
+    readonly property color fieldBase: Qt.rgba(0.14, 0.14, 0.16, 0.75)
+    readonly property color fieldBaseHover: Qt.rgba(0.24, 0.24, 0.27, 0.80)
 
     signal favoritesChangeRequested(var ids)
     signal assistantRequested(bool freshConversation)
@@ -1656,10 +1653,16 @@ Window {
                 // Opacité du noir à la hauteur y (0 = haut, 1 = bas de la barre).
                 function alphaAt(y) {
                     if (glass) {
-                        // Nettement plus sombre qu'une descente linéaire : le noir reste
-                        // dense longtemps, puis décroît sans cassure (dégradé continu,
-                        // nul aux trois quarts).
-                        return y >= 0.75 ? 0 : Math.pow(1 - y / 0.75, 0.45);
+                        // Courbe en S (lissage cubique) : la pente est nulle en haut ET
+                        // à l'arrivée aux trois quarts, donc aucune cassure ni palier
+                        // visibles (l'ancienne courbe arrivait à zéro en pente raide,
+                        // ce qui dessinait une ligne). L'exposant garde le noir dense
+                        // dans la moitié du haut.
+                        const t = y / 0.75;
+                        if (t >= 1) {
+                            return 0;
+                        }
+                        return Math.pow(1 - t * t * (3 - 2 * t), 0.6);
                     }
                     if (y <= 0.25) {
                         return 1;
@@ -1671,16 +1674,25 @@ Window {
                 radius: win.barHeight / 2
                 gradient: Gradient {
                     GradientStop { position: 0.00; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(0.00)) }
-                    GradientStop { position: 0.08; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(0.08)) }
-                    GradientStop { position: 0.16; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(0.16)) }
-                    GradientStop { position: 0.24; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(0.24)) }
-                    GradientStop { position: 0.32; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(0.32)) }
+                    GradientStop { position: 0.05; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(0.05)) }
+                    GradientStop { position: 0.10; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(0.10)) }
+                    GradientStop { position: 0.15; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(0.15)) }
+                    GradientStop { position: 0.20; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(0.20)) }
+                    GradientStop { position: 0.25; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(0.25)) }
+                    GradientStop { position: 0.30; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(0.30)) }
+                    GradientStop { position: 0.35; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(0.35)) }
                     GradientStop { position: 0.40; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(0.40)) }
-                    GradientStop { position: 0.48; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(0.48)) }
-                    GradientStop { position: 0.56; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(0.56)) }
-                    GradientStop { position: 0.64; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(0.64)) }
-                    GradientStop { position: 0.72; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(0.72)) }
-                    GradientStop { position: 0.76; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(0.76)) }
+                    GradientStop { position: 0.45; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(0.45)) }
+                    GradientStop { position: 0.50; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(0.50)) }
+                    GradientStop { position: 0.55; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(0.55)) }
+                    GradientStop { position: 0.60; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(0.60)) }
+                    GradientStop { position: 0.65; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(0.65)) }
+                    GradientStop { position: 0.70; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(0.70)) }
+                    GradientStop { position: 0.75; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(0.75)) }
+                    GradientStop { position: 0.80; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(0.80)) }
+                    GradientStop { position: 0.85; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(0.85)) }
+                    GradientStop { position: 0.90; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(0.90)) }
+                    GradientStop { position: 0.95; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(0.95)) }
                     GradientStop { position: 1.00; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(1.00)) }
                 }
             }
@@ -3282,7 +3294,6 @@ Window {
                     // Verre de Réglages : même shader et même flou que sa barre de recherche.
                     GlassPill {
                         scene: compactTranscript
-                        sceneGain: win.fieldSceneGain
                         dark: true
                         baseColor: (plusMouse.containsMouse || moreMenu.opened) ? win.fieldBaseHover : win.fieldBase
                         blurValue: win.uiGlassBlur
@@ -3336,7 +3347,6 @@ Window {
                     // barre a le focus (il l'avait presque toujours : blanc et opaque).
                     GlassPill {
                         scene: compactTranscript
-                        sceneGain: win.fieldSceneGain
                         dark: true
                         baseColor: win.fieldBase
                         blurValue: win.uiGlassBlur

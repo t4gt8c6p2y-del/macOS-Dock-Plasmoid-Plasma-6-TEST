@@ -458,7 +458,13 @@ protected:
                 // Surlignage de l'entrée survolée dessiné ici, avec le rayon
                 // choisi (le style Kvantum a ses propres angles). Le style ne
                 // dessine alors que le texte, dans la couleur du texte surligné.
-                const QRectF highlight = QRectF(itemRect).adjusted(4, 1, -4, -1);
+                // Le style laisse une marge entre les entrées et le bord du menu :
+                // le surlignage la rattrape et s'étend jusqu'à 3 px du bord de la
+                // bulle (macOS : l'entrée survolée touche presque les bords).
+                const QRectF body = QRectF(rect()).marginsRemoved(contentsMargins());
+                const qreal edge = 3;
+                const QRectF highlight(body.left() + edge, itemRect.top(),
+                                       body.width() - 2 * edge, itemRect.height());
                 const qreal radius = qMin<qreal>(m_itemRadius,
                                                  qMin(highlight.width(), highlight.height()) / 2);
                 painter.save();
