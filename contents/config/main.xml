@@ -186,6 +186,12 @@
     <entry name="autoOpenFolderWithOpenDocument" type="Bool">
       <default>true</default>
     </entry>
+    <!-- Créer des dossiers (groupes d'applications) en déposant une icône sur une
+         autre. Désactivé : plus aucun dossier ne se crée ni ne s'agrandit au
+         glisser-déposer ; les dossiers existants restent. -->
+    <entry name="allowAppGroups" type="Bool">
+      <default>true</default>
+    </entry>
     <entry name="autoOpenAppGroupWithRunningApp" type="Bool">
       <default>true</default>
     </entry>

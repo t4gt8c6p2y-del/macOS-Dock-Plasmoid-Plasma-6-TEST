@@ -73,6 +73,7 @@ KCM.SimpleKCM {
         autoOpenFolderWithOpenDocumentCheckBox.checked
     property alias cfg_autoOpenAppGroupWithRunningApp:
         autoOpenAppGroupWithRunningAppCheckBox.checked
+    property alias cfg_allowAppGroups: allowAppGroupsCheckBox.checked
     property alias cfg_appGroupViewMode: appGroupViewModeCombo.currentIndex
     property alias cfg_folderUrl: folderUrlField.text
     property var cfg_folderUrls: []
@@ -196,6 +197,7 @@ KCM.SimpleKCM {
     property string cfg_folderUrlDefault: ""
     property bool cfg_autoOpenFolderWithOpenDocumentDefault: true
     property bool cfg_autoOpenAppGroupWithRunningAppDefault: true
+    property bool cfg_allowAppGroupsDefault: true
     property int cfg_appGroupViewModeDefault: 1
     property var cfg_folderUrlsDefault: []
     property var cfg_userSeparatorsDefault: []
@@ -303,7 +305,7 @@ KCM.SimpleKCM {
     ]
     readonly property var styleBooleanKeys: [
         "useThemeBackground", "hideOnMaximized", "windowsAvoidDock", "showFolderView",
-        "autoOpenFolderWithOpenDocument", "autoOpenAppGroupWithRunningApp",
+        "autoOpenFolderWithOpenDocument", "autoOpenAppGroupWithRunningApp", "allowAppGroups",
         "showTrash", "showRemovableVolumes", "openRemovableVolumesInNewTab",
         "showDesktopSwitcher", "showPowerButton", "showProgressIndicators",
         "showKdeConnectRecentShares", "perDesktopDock",
@@ -1511,6 +1513,14 @@ KCM.SimpleKCM {
                         leftPadding: Kirigami.Units.largeSpacing + Kirigami.Units.smallSpacing
                         enabled: showFolderViewCheckBox.checked
                         visible: showFolderViewCheckBox.checked
+                    }
+
+                    QQC2.CheckBox {
+                        id: allowAppGroupsCheckBox
+                        text: i18n("Allow creating folders by dropping an icon onto another")
+
+                        QQC2.ToolTip.visible: hovered
+                        QQC2.ToolTip.text: i18n("When turned off, dragging an icon onto another only moves it: no folder is created and nothing is added to a folder. Existing folders stay as they are.")
                     }
 
                     QQC2.CheckBox {

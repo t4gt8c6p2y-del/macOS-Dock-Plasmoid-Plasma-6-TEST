@@ -2658,7 +2658,14 @@ PlasmoidItem {
         return result;
     }
 
+    // Réglage « Autoriser la création de dossiers » (onglet Éléments du Dock).
+    readonly property bool allowAppGroups:
+        Plasmoid.configuration.allowAppGroups !== false
+
     function canGroupAppSnapshots(source, target) {
+        if (!allowAppGroups) {
+            return false;
+        }
         if (!source || !target || source.launcher === target.launcher) {
             return false;
         }

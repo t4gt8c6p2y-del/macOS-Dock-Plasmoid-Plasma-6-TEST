@@ -15,6 +15,16 @@
  *    taille sont corrigées, et jamais en masse ;
  *  - tout est protégé par try/catch : une erreur n'a jamais d'effet sur KWin.
  * Si le Dock ne répond pas (arrêté, option désactivée), le script ne fait rien.
+ *
+ * Comment une fenêtre est corrigée (selon ce qu'elle vient de faire) :
+ *  - elle a CHANGÉ DE TAILLE (on tire sur son bord, ou l'application grandit) :
+ *    seul son bord côté Dock recule ; l'autre bord ne bouge pas. Une fenêtre ne
+ *    s'agrandit donc jamais dans l'autre sens ;
+ *  - elle a seulement BOUGÉ : elle est repoussée, sa taille intacte ;
+ *  - elle vient de s'ouvrir : repoussée si elle tient au-dessus du Dock, sinon
+ *    raccourcie à la place disponible.
+ * Une fenêtre qui chevauchait déjà le Dock n'est pas déplacée tant que ce qu'elle
+ * fait n'aggrave pas le chevauchement.
  */
 "use strict";
 
@@ -23,6 +33,7 @@ var PATH = "/Dock";
 var INTERFACE = "org.macosdock.Dock";
 var REFRESH_MS = 3000;
 var TOLERANCE = 3;
+var EPSILON = 0.5;
 
 var zone = null;
 var lastFetch = 0;
@@ -99,15 +110,68 @@ function coversScreen(window, geometry, output) {
     return false;
 }
 
-// Qt.rect existe dans le moteur de KWin ; sinon un objet simple est converti.
-function makeRect(x, y, width, height) {
-    if (typeof Qt !== "undefined" && Qt.rect) {
-        return Qt.rect(x, y, width, height);
+// Copie une géométrie en simples nombres (null si elle est vide ou inconnue).
+function plain(rect) {
+    if (!rect || typeof rect.width !== "number" || typeof rect.height !== "number") {
+        return null;
     }
-    return { "x": x, "y": y, "width": width, "height": height };
+    if (rect.width <= 0 || rect.height <= 0) {
+        return null;
+    }
+    return { "x": rect.x, "y": rect.y, "width": rect.width, "height": rect.height };
 }
 
-function constrain(window) {
+// Parmi les arguments d'un signal frameGeometryChanged, l'ancienne géométrie.
+function previousFrom(args) {
+    for (var i = args.length - 1; i >= 0; --i) {
+        var rect = args[i];
+        if (rect && typeof rect === "object" && typeof rect.width === "number"
+                && typeof rect.height === "number") {
+            return plain(rect);
+        }
+    }
+    return null;
+}
+
+// Côté « loin » (bas ou droite) : la fenêtre ne doit pas dépasser `limit`.
+// start : coordonnée du bord opposé de la zone utilisable (haut ou gauche).
+// Renvoie [position, taille].
+function fixFar(position, size, start, limit, mode) {
+    var over = position + size - limit;
+    if (over <= EPSILON) {
+        return [position, size];
+    }
+    if (mode === "resize") {
+        // Seul le bord côté Dock recule ; la position (l'autre bord) ne bouge pas.
+        return [position, Math.max(1, limit - position)];
+    }
+    if (size <= limit - start) {
+        return [limit - size, size];
+    }
+    if (mode === "place") {
+        return [start, limit - start];
+    }
+    return [Math.max(start, limit - size), size];
+}
+
+// Côté « proche » (haut ou gauche) : la fenêtre ne doit pas passer avant `limit`.
+// end : coordonnée du bord opposé de la zone utilisable (bas ou droite).
+function fixNear(position, size, limit, end, mode) {
+    var over = limit - position;
+    if (over <= EPSILON) {
+        return [position, size];
+    }
+    if (mode === "resize") {
+        // Seul le bord côté Dock recule ; l'autre bord (position + size) ne bouge pas.
+        return [limit, Math.max(1, size - over)];
+    }
+    if (size <= end - limit || mode === "move") {
+        return [limit, size];
+    }
+    return [limit, end - limit];
+}
+
+function constrain(window, previous) {
     try {
         if (applying) {
             return;
@@ -120,8 +184,8 @@ function constrain(window) {
         if (!output || (zone.screen && output.name !== zone.screen)) {
             return;
         }
-        var geometry = window.frameGeometry;
-        if (coversScreen(window, geometry, output)) {
+        var geometry = plain(window.frameGeometry);
+        if (!geometry || coversScreen(window, geometry, output)) {
             return;
         }
 
@@ -131,69 +195,75 @@ function constrain(window) {
         var right = screen.x + screen.width;
         var bottom = screen.y + screen.height;
         var thickness = zone.thickness;
+        var vertical = zone.edge === "bottom" || zone.edge === "top";
+        if (!vertical && zone.edge !== "left" && zone.edge !== "right") {
+            return;
+        }
+        if (zone.edge === "bottom") {
+            bottom -= thickness;
+        } else if (zone.edge === "top") {
+            top += thickness;
+        } else if (zone.edge === "left") {
+            left += thickness;
+        } else {
+            right -= thickness;
+        }
+
+        // Ce que la fenêtre vient de faire, sur l'axe du Dock.
+        var size = vertical ? geometry.height : geometry.width;
+        var position = vertical ? geometry.y : geometry.x;
+        var mode = "place";
+        var wasOver = 0;
+        if (previous) {
+            var previousSize = vertical ? previous.height : previous.width;
+            var previousPosition = vertical ? previous.y : previous.x;
+            mode = Math.abs(size - previousSize) > EPSILON ? "resize" : "move";
+            // Chevauchement avant ce mouvement.
+            if (zone.edge === "bottom") {
+                wasOver = previousPosition + previousSize - bottom;
+            } else if (zone.edge === "right") {
+                wasOver = previousPosition + previousSize - right;
+            } else if (zone.edge === "top") {
+                wasOver = top - previousPosition;
+            } else {
+                wasOver = left - previousPosition;
+            }
+        }
+
+        var fixed;
+        var over;
+        if (zone.edge === "bottom") {
+            over = position + size - bottom;
+            fixed = fixFar(position, size, top, bottom, mode);
+        } else if (zone.edge === "right") {
+            over = position + size - right;
+            fixed = fixFar(position, size, left, right, mode);
+        } else if (zone.edge === "top") {
+            over = top - position;
+            fixed = fixNear(position, size, top, bottom, mode);
+        } else {
+            over = left - position;
+            fixed = fixNear(position, size, left, right, mode);
+        }
+        // Elle chevauchait déjà et ce qu'elle fait n'aggrave rien : on la laisse.
+        if (wasOver > EPSILON && over <= wasOver + EPSILON) {
+            return;
+        }
+
         var x = geometry.x;
         var y = geometry.y;
         var width = geometry.width;
         var height = geometry.height;
-        var resizing = window.resize === true;
-
-        if (zone.edge === "bottom") {
-            bottom -= thickness;
-            if (y + height > bottom + 0.5) {
-                if (resizing) {
-                    height = Math.max(1, bottom - y);
-                } else if (height <= bottom - top) {
-                    y = bottom - height;
-                } else {
-                    y = top;
-                    height = bottom - top;
-                }
-            }
-        } else if (zone.edge === "top") {
-            top += thickness;
-            if (y < top - 0.5) {
-                if (resizing) {
-                    height = Math.max(1, height - (top - y));
-                    y = top;
-                } else if (height <= bottom - top) {
-                    y = top;
-                } else {
-                    y = top;
-                    height = bottom - top;
-                }
-            }
-        } else if (zone.edge === "left") {
-            left += thickness;
-            if (x < left - 0.5) {
-                if (resizing) {
-                    width = Math.max(1, width - (left - x));
-                    x = left;
-                } else if (width <= right - left) {
-                    x = left;
-                } else {
-                    x = left;
-                    width = right - left;
-                }
-            }
-        } else if (zone.edge === "right") {
-            right -= thickness;
-            if (x + width > right + 0.5) {
-                if (resizing) {
-                    width = Math.max(1, right - x);
-                } else if (width <= right - left) {
-                    x = right - width;
-                } else {
-                    x = left;
-                    width = right - left;
-                }
-            }
+        if (vertical) {
+            y = fixed[0];
+            height = fixed[1];
         } else {
-            return;
+            x = fixed[0];
+            width = fixed[1];
         }
-
-        if (Math.abs(x - geometry.x) < 0.5 && Math.abs(y - geometry.y) < 0.5
-                && Math.abs(width - geometry.width) < 0.5
-                && Math.abs(height - geometry.height) < 0.5) {
+        if (Math.abs(x - geometry.x) < EPSILON && Math.abs(y - geometry.y) < EPSILON
+                && Math.abs(width - geometry.width) < EPSILON
+                && Math.abs(height - geometry.height) < EPSILON) {
             return;
         }
         applying = true;
@@ -209,47 +279,60 @@ function constrain(window) {
     }
 }
 
-function track(window) {
+// Qt.rect existe dans le moteur de KWin ; sinon un objet simple est converti.
+function makeRect(x, y, width, height) {
+    if (typeof Qt !== "undefined" && Qt.rect) {
+        return Qt.rect(x, y, width, height);
+    }
+    return { "x": x, "y": y, "width": width, "height": height };
+}
+
+// Abonne une fenêtre. initial : corriger tout de suite (fenêtre qui s'ouvre) ;
+// les fenêtres déjà ouvertes ne sont, elles, jamais déplacées à l'abonnement.
+function track(window, initial) {
     try {
         if (!window || !window.frameGeometryChanged) {
             return;
         }
+        var last = plain(window.frameGeometry);
+        var started = null;
         window.frameGeometryChanged.connect(function () {
-            constrain(window);
+            // Si le signal ne donne pas l'ancienne géométrie, on prend la dernière vue.
+            var previous = previousFrom(arguments) || last;
+            constrain(window, previous);
+            last = plain(window.frameGeometry) || last;
         });
-        if (window.interactiveMoveResizeFinished) {
-            window.interactiveMoveResizeFinished.connect(function () {
-                constrain(window);
+        if (window.interactiveMoveResizeStarted) {
+            window.interactiveMoveResizeStarted.connect(function () {
+                started = plain(window.frameGeometry);
             });
         }
-        // Une nouvelle fenêtre est corrigée à son ouverture ; les fenêtres déjà
-        // ouvertes ne le sont que lorsqu'elles bougent (jamais en masse).
-        constrain(window);
+        if (window.interactiveMoveResizeFinished) {
+            window.interactiveMoveResizeFinished.connect(function () {
+                // Filet de sécurité en fin de glisser : même règle, d'après la
+                // géométrie du début du glisser.
+                constrain(window, started || last);
+                started = null;
+                last = plain(window.frameGeometry) || last;
+            });
+        }
+        if (initial) {
+            constrain(window, null);
+            last = plain(window.frameGeometry) || last;
+        }
     } catch (error) {
         console.warn("macosdock-avoid-dock: " + error);
     }
 }
 
 fetchZone(true);
-workspace.windowAdded.connect(track);
+workspace.windowAdded.connect(function (window) {
+    track(window, true);
+});
 try {
     var existing = workspace.windowList ? workspace.windowList() : workspace.stackingOrder;
     for (var i = 0; i < existing.length; ++i) {
-        // Seulement l'abonnement : aucune fenêtre existante n'est déplacée ici.
-        (function (window) {
-            try {
-                window.frameGeometryChanged.connect(function () {
-                    constrain(window);
-                });
-                if (window.interactiveMoveResizeFinished) {
-                    window.interactiveMoveResizeFinished.connect(function () {
-                        constrain(window);
-                    });
-                }
-            } catch (error) {
-                // ignoré
-            }
-        })(existing[i]);
+        track(existing[i], false);
     }
 } catch (error) {
     console.warn("macosdock-avoid-dock: " + error);

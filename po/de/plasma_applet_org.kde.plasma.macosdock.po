@@ -1720,3 +1720,11 @@ msgstr "Fenster können nicht unter das Dock"
 #: contents/ui/ConfigGeneral.qml
 msgid "Like on macOS, a window that is neither maximized nor fullscreen is kept above the Dock. Maximized and fullscreen windows are never moved or resized. Needs the KWin script installed by install.sh."
 msgstr "Wie unter macOS bleibt ein Fenster, das weder maximiert noch im Vollbild ist, über dem Dock. Maximierte und Vollbildfenster werden nie verschoben oder in der Größe geändert. Benötigt das von install.sh installierte KWin-Skript."
+
+#: contents/ui/ConfigGeneral.qml
+msgid "Allow creating folders by dropping an icon onto another"
+msgstr "Das Erstellen von Ordnern durch Ablegen eines Symbols auf einem anderen erlauben"
+
+#: contents/ui/ConfigGeneral.qml
+msgid "When turned off, dragging an icon onto another only moves it: no folder is created and nothing is added to a folder. Existing folders stay as they are."
+msgstr "Ausgeschaltet wird ein Symbol beim Ziehen auf ein anderes nur verschoben: Es wird kein Ordner erstellt und nichts zu einem Ordner hinzugefügt. Vorhandene Ordner bleiben unverändert."

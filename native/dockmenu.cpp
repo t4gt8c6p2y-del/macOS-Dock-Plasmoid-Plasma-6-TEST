@@ -151,14 +151,14 @@ public:
         }
         // Le style (Kvantum) laisse une marge verticale (cadre du menu +
         // PM_MenuVMargin) entre le bord du menu et la première / la dernière entrée :
-        // trop large à l'œil. On la ramène à 5 px (comme les côtés) en retirant l'excédent des marges
+        // trop large à l'œil. On la ramène à 4 px + 1 px de liseré en retirant l'excédent des marges
         // verticales (QMenu en tient compte pour placer les entrées et pour sa taille).
         // La forme de la bulle, elle, ne bouge pas : voir bodyRect().
         QStyleOption styleOption;
         styleOption.initFrom(this);
         const int styleGap = style()->pixelMetric(QStyle::PM_MenuPanelWidth, &styleOption, this)
             + style()->pixelMetric(QStyle::PM_MenuVMargin, &styleOption, this);
-        m_vShrink = qBound(0, styleGap - 5, 12);
+        m_vShrink = qBound(0, styleGap - 5, 12); // 4 px + 1 px de liseré
         setContentsMargins(pad + tail[0], pad + tail[1] - m_vShrink,
                            pad + tail[2], pad + tail[3] - m_vShrink);
     }
@@ -493,14 +493,16 @@ protected:
                 // Surlignage de l'entrée survolée dessiné ici, avec le rayon
                 // choisi (le style Kvantum a ses propres angles). Le style ne
                 // dessine alors que le texte, dans la couleur du texte surligné.
-                // Le surlignage s'étend jusqu'à 5 px du bord de la bulle, sur les
-                // côtés comme en haut et en bas (la marge verticale du style est
-                // ramenée à 5 px dans le constructeur).
+                // Écart entre le surlignage et le bord de la bulle, liseré de 1 px
+                // compris : côtés gauche et droit 3 px + 1 px, haut et bas 4 px +
+                // 1 px (la marge verticale du style est ramenée à 5 px dans le
+                // constructeur).
                 const QRectF body = bodyRect();
-                const qreal edge = 5;
+                const qreal edge = 3 + 1;
                 // Verticalement : l'entrée elle-même, sauf la première et la dernière
-                // si le style laisse encore plus de 5 px entre elles et le bord.
-                const qreal verticalEdge = 5;
+                // si le style laisse encore plus de 4 px + 1 px de liseré entre elles
+                // et le bord.
+                const qreal verticalEdge = 4 + 1;
                 qreal top = itemRect.top();
                 qreal bottom = itemRect.bottom() + 1;
                 if (action == firstEntry && top - body.top() > verticalEdge + 0.5) {
