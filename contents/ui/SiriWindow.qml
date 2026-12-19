@@ -40,7 +40,7 @@ Window {
     property real menuAnimationSpeed: 1
     // Angles des menus et du surlignage de l'entrée survolée (réglages de Spotlight).
     property real menuCornerRadius: 14
-    property real menuItemCornerRadius: 8
+    property real menuItemCornerRadius: 10
     // Flou du Liquid Glass des barres et des boutons, comme la barre de recherche
     // de l'application Réglages : 0 = clair, 1 = dépoli (rayon = 9 px × valeur).
     property real uiGlassBlur: 0.12

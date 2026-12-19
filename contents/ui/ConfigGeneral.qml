@@ -224,7 +224,7 @@ KCM.SimpleKCM {
     property real cfg_spotlightMenuSpeedDefault: 1.0
     property int cfg_menuCornerRadiusDefault: 14
     property bool cfg_menuItemRadiusSameDefault: false
-    property int cfg_menuItemCornerRadiusDefault: 8
+    property int cfg_menuItemCornerRadiusDefault: 10
     property string cfg_siriIconImageDefault: ""
     property bool cfg_spotlightReplaceLauncherDefault: true
     property var cfg_spotlightFavoritesDefault: []

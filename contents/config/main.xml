@@ -338,7 +338,7 @@
       <default>false</default>
     </entry>
     <entry name="menuItemCornerRadius" type="Int">
-      <default>8</default>
+      <default>10</default>
     </entry>
     <!-- Siri IA : flou de ce qu'il y a derrière la barre latérale seulement (comme
          l'application Réglages). -->

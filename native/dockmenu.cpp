@@ -29,6 +29,8 @@
 #include <QShowEvent>
 #include <QSize>
 #include <QSizeF>
+#include <QMargins>
+#include <QStyleOption>
 #include <QStyleOptionMenuItem>
 #include <QStylePainter>
 #include <QTimer>
@@ -147,7 +149,28 @@ public:
             tail[2] = bubbleTailHeight;
             break;
         }
-        setContentsMargins(pad + tail[0], pad + tail[1], pad + tail[2], pad + tail[3]);
+        // Le style (Kvantum) laisse une marge verticale (cadre du menu +
+        // PM_MenuVMargin) entre le bord du menu et la première / la dernière entrée :
+        // trop large à l'œil. On la ramène à 4 px en retirant l'excédent des marges
+        // verticales (QMenu en tient compte pour placer les entrées et pour sa taille).
+        // La forme de la bulle, elle, ne bouge pas : voir bodyRect().
+        QStyleOption styleOption;
+        styleOption.initFrom(this);
+        const int styleGap = style()->pixelMetric(QStyle::PM_MenuPanelWidth, &styleOption, this)
+            + style()->pixelMetric(QStyle::PM_MenuVMargin, &styleOption, this);
+        m_vShrink = qBound(0, styleGap - 4, 12);
+        setContentsMargins(pad + tail[0], pad + tail[1] - m_vShrink,
+                           pad + tail[2], pad + tail[3] - m_vShrink);
+    }
+
+    // Rectangle de la bulle (sans la marge transparente ni la pointe) : les marges
+    // du menu, plus l'excédent retiré en haut et en bas (voir le constructeur).
+    QRectF bodyRect() const
+    {
+        QMarginsF margins(contentsMargins());
+        margins.setTop(margins.top() + m_vShrink);
+        margins.setBottom(margins.bottom() + m_vShrink);
+        return QRectF(rect()).marginsRemoved(margins);
     }
 
     // Marge transparente autour de la bulle (voir le constructeur).
@@ -253,7 +276,7 @@ public:
 
     QPainterPath bubblePath() const
     {
-        const QRectF body = QRectF(rect()).marginsRemoved(contentsMargins());
+        const QRectF body = bodyRect();
         const QRectF edge = body.adjusted(0.5, 0.5, -0.5, -0.5);
         const qreal radius = cornerRadius(edge);
         QPainterPath path;
@@ -435,6 +458,18 @@ protected:
         lineColor.setAlphaF(qBound<qreal>(0.12, m_theme.rimTop * 2.7 * 0.8, 0.4));
 
         const QList<QAction *> entries = actions();
+        // Première et dernière entrées (hors séparateurs) : leur surlignage rattrape
+        // au besoin la marge verticale du style (voir plus bas).
+        const QAction *firstEntry = nullptr;
+        const QAction *lastEntry = nullptr;
+        for (const QAction *candidate : entries) {
+            if (candidate->isVisible() && !candidate->isSeparator()) {
+                if (!firstEntry) {
+                    firstEntry = candidate;
+                }
+                lastEntry = candidate;
+            }
+        }
         for (QAction *action : entries) {
             if (!action->isVisible()) {
                 continue;
@@ -458,13 +493,24 @@ protected:
                 // Surlignage de l'entrée survolée dessiné ici, avec le rayon
                 // choisi (le style Kvantum a ses propres angles). Le style ne
                 // dessine alors que le texte, dans la couleur du texte surligné.
-                // Le style laisse une marge entre les entrées et le bord du menu :
-                // le surlignage la rattrape et s'étend jusqu'à 3 px du bord de la
-                // bulle (macOS : l'entrée survolée touche presque les bords).
-                const QRectF body = QRectF(rect()).marginsRemoved(contentsMargins());
-                const qreal edge = 3;
-                const QRectF highlight(body.left() + edge, itemRect.top(),
-                                       body.width() - 2 * edge, itemRect.height());
+                // Le surlignage s'étend jusqu'à 6 px du bord de la bulle (assez
+                // d'air sur les côtés, les marges du haut et du bas étant réduites
+                // dans le constructeur).
+                const QRectF body = bodyRect();
+                const qreal edge = 6;
+                // Verticalement : l'entrée elle-même, sauf la première et la dernière
+                // si le style laisse encore plus de 4 px entre elles et le bord.
+                const qreal verticalEdge = 4;
+                qreal top = itemRect.top();
+                qreal bottom = itemRect.bottom() + 1;
+                if (action == firstEntry && top - body.top() > verticalEdge + 0.5) {
+                    top = body.top() + verticalEdge;
+                }
+                if (action == lastEntry && body.bottom() - bottom > verticalEdge + 0.5) {
+                    bottom = body.bottom() - verticalEdge;
+                }
+                const QRectF highlight(body.left() + edge, top,
+                                       body.width() - 2 * edge, bottom - top);
                 const qreal radius = qMin<qreal>(m_itemRadius,
                                                  qMin(highlight.width(), highlight.height()) / 2);
                 painter.save();
@@ -519,7 +565,7 @@ private:
     // --- Ouverture en goutte ------------------------------------------------------
     QPointF revealOrigin() const
     {
-        const QRectF body = QRectF(rect()).marginsRemoved(contentsMargins());
+        const QRectF body = bodyRect();
         switch (m_side) {
         case TailSide::Top:
             return {static_cast<qreal>(m_tailOffset), body.top() - bubbleTailHeight};
@@ -541,7 +587,7 @@ private:
     // un bouton, sinon un petit point.
     QRectF revealStartRect() const
     {
-        const QRectF full = QRectF(rect()).marginsRemoved(contentsMargins());
+        const QRectF full = bodyRect();
         if (m_hasStartRect) {
             return m_startRect.translated(full.topLeft());
         }
@@ -561,7 +607,7 @@ private:
     // taille du menu. Le rayon des angles passe de celui du bouton à celui du menu.
     QPainterPath revealPath() const
     {
-        const QRectF full = QRectF(rect()).marginsRemoved(contentsMargins());
+        const QRectF full = bodyRect();
         const QRectF start = revealStartRect();
         const qreal ex = dropEase(m_progress);
         const qreal ey = dropEase(qMin<qreal>(1, m_progress * 1.12));
@@ -731,6 +777,7 @@ private:
     qreal m_speed = 1.0;
     qreal m_radius = 0;
     qreal m_itemRadius = -1;
+    int m_vShrink = 0;
     bool m_hasButton = false;
     bool m_buttonRight = false;
     bool m_buttonBottom = false;

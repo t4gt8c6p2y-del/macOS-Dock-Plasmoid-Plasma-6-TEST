@@ -165,7 +165,7 @@ PlasmoidItem {
         Plasmoid.configuration.menuCornerRadius, 14, 4, 40))
     readonly property real menuItemCornerRadius:
         Plasmoid.configuration.menuItemRadiusSame !== true
-            ? Math.round(boundedNumber(Plasmoid.configuration.menuItemCornerRadius, 8, 0, 20))
+            ? Math.round(boundedNumber(Plasmoid.configuration.menuItemCornerRadius, 10, 0, 20))
             : menuCornerRadius
     // Curseur de flou 2 % .. 100 % -> rayon de 1 à 60 pixels.
     readonly property real glassBlurRadius: wallpaperBlur * 60
@@ -2260,9 +2260,17 @@ PlasmoidItem {
     property var launchPending: ({})
     readonly property int launchPendingTimeoutMs: 20000
 
+    // Les lanceurs Spotlight et Siri IA n'ouvrent aucune fenêtre d'application (ils
+    // envoient seulement un ordre à ce plasmoïde) : l'icône ne doit sauter qu'une
+    // fois au clic, pas rebondir jusqu'à la fin du délai de 20 s.
+    function isToolLauncher(key) {
+        return key.indexOf("macosdock-spotlight.desktop") >= 0
+            || key.indexOf("macosdock-siri.desktop") >= 0;
+    }
+
     function markLaunching(launcher) {
         var key = normalizedLauncherUrl(launcher);
-        if (key.length === 0) {
+        if (key.length === 0 || isToolLauncher(key)) {
             return;
         }
         var next = Object.assign({}, launchPending);
