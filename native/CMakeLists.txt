@@ -22,6 +22,7 @@ add_library(macosdockeffectsplugin MODULE
     desktopidutils.h
     dockmenu.cpp
     dockmenu.h
+    dockzone.h
     glassblur.cpp
     glassblur.h
     glasstheme.h

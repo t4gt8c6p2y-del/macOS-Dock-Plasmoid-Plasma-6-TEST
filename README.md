@@ -35,6 +35,9 @@ color scheme.
   close individual and grouped windows
 - Safe KWin window picker for force-quitting unresponsive windows
 - Automatic hiding when a window is maximized
+- Windows that are neither maximized nor fullscreen cannot go under the Dock, like on
+  macOS (KWin script installed by `install.sh`, can be turned off in the settings;
+  maximized and fullscreen windows are never moved or resized)
 - Fullscreen-safe stacking and forced hiding for media players such as mpv and
   Dragon Player
 - Configurable bottom, left, or right placement, always centered on the edge

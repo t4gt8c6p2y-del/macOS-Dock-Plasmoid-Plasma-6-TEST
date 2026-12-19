@@ -213,6 +213,34 @@ PlasmoidItem {
     readonly property bool perDesktopDock:
         Plasmoid.configuration.perDesktopDock === undefined
             ? true : Boolean(Plasmoid.configuration.perDesktopDock)
+    // Les fenêtres NI maximisées NI en plein écran ne passent pas sous le Dock
+    // (comme sur macOS). Le Dock ne touche à aucune fenêtre : il publie seulement
+    // la zone qu'il occupe (D-Bus org.macosdock.Dock) et un script KWin
+    // (data/kwin/macosdock-avoid-dock, installé par install.sh) y rabat les
+    // fenêtres ordinaires, sans jamais agir sur une fenêtre maximisée ou en plein
+    // écran : redimensionner celles-ci au changement de bureau était l'ancien bug.
+    readonly property bool windowsAvoidDock:
+        Plasmoid.configuration.windowsAvoidDock !== false
+    readonly property real dockReservedThickness: Math.ceil(
+        (isVertical ? baseWindowWidth : baseWindowHeight) + panelEdgeMargin)
+    readonly property string dockZoneJson: {
+        if (!windowsAvoidDock || !dockAvailable) {
+            return "";
+        }
+        var edge = dockLocation === PlasmaCore.Types.TopEdge ? "top"
+            : dockLocation === PlasmaCore.Types.LeftEdge ? "left"
+            : dockLocation === PlasmaCore.Types.RightEdge ? "right" : "bottom";
+        var screenName = baseWindow.screen ? baseWindow.screen.name : "";
+        return JSON.stringify({
+            "edge": edge,
+            "thickness": dockReservedThickness,
+            "screen": screenName
+        });
+    }
+    DockEffects.DockZoneService {
+        zone: root.dockZoneJson
+    }
+
     readonly property bool hideOnMaximized:
         Plasmoid.configuration.hideOnMaximized === undefined
             ? true : Boolean(Plasmoid.configuration.hideOnMaximized)

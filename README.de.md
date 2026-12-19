@@ -35,6 +35,9 @@ Fenstersteuerung und einem zum Qt-Farbschema passenden Blur-Hintergrund.
   Wiederherstellen und Schließen einzelner oder gruppierter Fenster
 - sichere KWin-Fensterauswahl zum sofortigen Beenden nicht reagierender Fenster
 - automatisches Ausblenden bei maximierten Fenstern
+- Fenster, die weder maximiert noch im Vollbild sind, gehen wie unter macOS nicht unter das
+  Dock (KWin-Skript von `install.sh`, in den Einstellungen abschaltbar; maximierte und
+  Vollbildfenster werden nie verschoben oder in der Größe geändert)
 - vollbildsichere Ebenen und erzwungenes Ausblenden bei Mediaplayern wie mpv
   und Dragon Player
 - einstellbare Platzierung unten, links oder rechts, immer mittig am Rand

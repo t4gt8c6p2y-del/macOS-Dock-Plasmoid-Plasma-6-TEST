@@ -1712,3 +1712,11 @@ msgstr "Die Hervorhebung des Menüeintrags unter dem Zeiger. Ihre Ecken können 
 #: contents/ui/ConfigGeneral.qml
 msgid "Reset menu corners"
 msgstr "Menüecken zurücksetzen"
+
+#: contents/ui/ConfigGeneral.qml
+msgid "Windows cannot go under the Dock"
+msgstr "Fenster können nicht unter das Dock"
+
+#: contents/ui/ConfigGeneral.qml
+msgid "Like on macOS, a window that is neither maximized nor fullscreen is kept above the Dock. Maximized and fullscreen windows are never moved or resized. Needs the KWin script installed by install.sh."
+msgstr "Wie unter macOS bleibt ein Fenster, das weder maximiert noch im Vollbild ist, über dem Dock. Maximierte und Vollbildfenster werden nie verschoben oder in der Größe geändert. Benötigt das von install.sh installierte KWin-Skript."

@@ -37,6 +37,9 @@ couleurs du thème Qt.
   restaurer ou fermer des fenêtres individuelles ou groupées
 - Sélecteur de fenêtre KWin sécurisé pour forcer l’arrêt d’une fenêtre bloquée
 - Masquage automatique lorsqu’une fenêtre est maximisée
+- Les fenêtres ni maximisées ni en plein écran ne passent pas sous le Dock, comme
+  sur macOS (script KWin installé par `install.sh`, désactivable dans les réglages ;
+  les fenêtres maximisées et en plein écran ne sont jamais déplacées ni redimensionnées)
 - Empilement adapté au plein écran et masquage forcé pour les lecteurs comme
   mpv et Dragon Player
 - Placement configurable en bas, à gauche ou à droite, toujours centré sur le bord

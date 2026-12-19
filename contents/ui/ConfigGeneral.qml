@@ -54,6 +54,7 @@ KCM.SimpleKCM {
     property real cfg_borderLightIntensity: -1
     property bool cfg_borderFollowMouse: true
     property alias cfg_hideOnMaximized: hideOnMaximizedCheckBox.checked
+    property alias cfg_windowsAvoidDock: windowsAvoidDockCheckBox.checked
     property alias cfg_maximizedRevealDelay: maximizedRevealDelaySlider.value
     property alias cfg_launchAnimation: launchAnimationCombo.currentIndex
     property alias cfg_magnificationSpring: magnificationSpringSlider.value
@@ -179,6 +180,7 @@ KCM.SimpleKCM {
     property real cfg_borderLightIntensityDefault: -1
     property bool cfg_borderFollowMouseDefault: true
     property bool cfg_hideOnMaximizedDefault: true
+    property bool cfg_windowsAvoidDockDefault: true
     property int cfg_maximizedRevealDelayDefault: 0
     property int cfg_launchAnimationDefault: 1
     property real cfg_magnificationSpringDefault: 50.0
@@ -300,7 +302,7 @@ KCM.SimpleKCM {
         "spotlightMenuIor", "spotlightMenuChroma", "spotlightMenuSpec", "spotlightMenuSpeed"
     ]
     readonly property var styleBooleanKeys: [
-        "useThemeBackground", "hideOnMaximized", "showFolderView",
+        "useThemeBackground", "hideOnMaximized", "windowsAvoidDock", "showFolderView",
         "autoOpenFolderWithOpenDocument", "autoOpenAppGroupWithRunningApp",
         "showTrash", "showRemovableVolumes", "openRemovableVolumesInNewTab",
         "showDesktopSwitcher", "showPowerButton", "showProgressIndicators",
@@ -1824,6 +1826,15 @@ KCM.SimpleKCM {
 
                     Kirigami.FormData.label: i18n("Window behavior:")
                     text: i18n("Automatically hide when a window is maximized")
+                }
+
+                QQC2.CheckBox {
+                    id: windowsAvoidDockCheckBox
+
+                    text: i18n("Windows cannot go under the Dock")
+
+                    QQC2.ToolTip.visible: hovered
+                    QQC2.ToolTip.text: i18n("Like on macOS, a window that is neither maximized nor fullscreen is kept above the Dock. Maximized and fullscreen windows are never moved or resized. Needs the KWin script installed by install.sh.")
                 }
 
                 RowLayout {

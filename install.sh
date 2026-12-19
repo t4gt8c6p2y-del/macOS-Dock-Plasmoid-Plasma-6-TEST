@@ -24,6 +24,8 @@ case "$LOCALE_NAME" in
         MSG_SPOTLIGHT='==> Richte die Spotlight-Integration ein (Windows-Taste, KRunner) ...'
         MSG_SPOTLIGHT_DONE='    Melde dich einmal ab und wieder an, damit die Windows-Taste das Spotlight öffnet. Rückgängig: ~/.local/share/macosdock/spotlight-integration.sh disable'
         MSG_WINRULE='==> Siri KI: Fensterposition und -größe werden gemerkt (KWin-Fensterregel) ...'
+        MSG_AVOIDDOCK='==> Fenster bleiben über dem Dock (KWin-Skript; maximierte und Vollbildfenster werden nie angefasst) ...'
+        MSG_AVOIDDOCK_DONE='    Abschalten: Dock-Einstellungen > Fensterverhalten > „Fenster können nicht unter das Dock“.'
         ;;
     fr*)
         MSG_NO_KPACKAGE='ERREUR : kpackagetool6 est introuvable. KDE Plasma 6 est requis.'
@@ -42,6 +44,8 @@ case "$LOCALE_NAME" in
         MSG_SPOTLIGHT='==> Configuration de l’intégration du Spotlight (touche Windows, KRunner)...'
         MSG_SPOTLIGHT_DONE='    Déconnectez-vous puis reconnectez-vous une fois pour que la touche Windows ouvre le Spotlight. Pour annuler : ~/.local/share/macosdock/spotlight-integration.sh disable'
         MSG_WINRULE='==> Siri IA : mémorisation de la position et de la taille de la fenêtre (règle de fenêtre KWin)...'
+        MSG_AVOIDDOCK='==> Les fenêtres restent au-dessus du Dock (script KWin ; les fenêtres maximisées et en plein écran ne sont jamais touchées)...'
+        MSG_AVOIDDOCK_DONE='    Pour le désactiver : réglages du Dock > Comportement des fenêtres > « Les fenêtres ne passent pas sous le Dock ».'
         ;;
     *)
         MSG_NO_KPACKAGE='ERROR: kpackagetool6 was not found. KDE Plasma 6 is required.'
@@ -60,6 +64,8 @@ case "$LOCALE_NAME" in
         MSG_SPOTLIGHT='==> Setting up the Spotlight integration (Windows key, KRunner)...'
         MSG_SPOTLIGHT_DONE='    Log out and back in once so the Windows key opens Spotlight. To undo: ~/.local/share/macosdock/spotlight-integration.sh disable'
         MSG_WINRULE='==> Siri AI: remembering the window position and size (KWin window rule)...'
+        MSG_AVOIDDOCK='==> Windows stay above the Dock (KWin script; maximized and fullscreen windows are never touched)...'
+        MSG_AVOIDDOCK_DONE='    To turn it off: Dock settings > Window behavior > "Windows cannot go under the Dock".'
         ;;
 esac
 
@@ -226,6 +232,37 @@ if command -v kwriteconfig6 >/dev/null 2>&1 && command -v kreadconfig6 >/dev/nul
         dbus-send --session --type=method_call --dest=org.kde.KWin /KWin \
             org.kde.KWin.reconfigure >/dev/null 2>&1 || true
     fi
+fi
+
+# Fenêtres ordinaires (ni maximisées ni en plein écran) : elles ne passent pas
+# sous le Dock, comme sur macOS. C'est un script KWin installé dans votre dossier
+# personnel (rien n'est modifié ailleurs) ; il ne touche jamais aux fenêtres
+# maximisées ou en plein écran. Il se désactive depuis les réglages du Dock
+# (option « Les fenêtres ne passent pas sous le Dock »).
+AVOID_ID="macosdock-avoid-dock"
+AVOID_SRC="$SCRIPT_DIR/data/kwin/$AVOID_ID"
+if [[ -d "$AVOID_SRC" ]] && command -v kwriteconfig6 >/dev/null 2>&1; then
+    printf '%s\n' "$MSG_AVOIDDOCK"
+    AVOID_DST="${XDG_DATA_HOME:-$HOME/.local/share}/kwin/scripts/$AVOID_ID"
+    rm -rf -- "$AVOID_DST"
+    install -Dm644 "$AVOID_SRC/metadata.json" "$AVOID_DST/metadata.json"
+    install -Dm644 "$AVOID_SRC/contents/code/main.js" "$AVOID_DST/contents/code/main.js"
+    kwriteconfig6 --file kwinrc --group Plugins --key "${AVOID_ID}Enabled" true || true
+    # Rechargement immédiat dans la session en cours (sinon : à la prochaine
+    # connexion) : on décharge l'ancienne version puis on démarre les scripts activés.
+    for qdbus_tool in qdbus6 qdbus-qt6 qdbus; do
+        if command -v "$qdbus_tool" >/dev/null 2>&1; then
+            "$qdbus_tool" org.kde.KWin /Scripting org.kde.kwin.Scripting.unloadScript \
+                "$AVOID_ID" >/dev/null 2>&1 || true
+            "$qdbus_tool" org.kde.KWin /Scripting org.kde.kwin.Scripting.start \
+                >/dev/null 2>&1 && break
+        fi
+    done || true
+    if command -v dbus-send >/dev/null 2>&1; then
+        dbus-send --session --type=method_call --dest=org.kde.KWin /Scripting \
+            org.kde.kwin.Scripting.start >/dev/null 2>&1 || true
+    fi
+    printf '%s\n' "$MSG_AVOIDDOCK_DONE"
 fi
 
 case "${1:-}" in

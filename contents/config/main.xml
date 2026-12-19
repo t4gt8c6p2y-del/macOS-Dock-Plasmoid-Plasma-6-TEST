@@ -132,6 +132,11 @@
     <entry name="perDesktopDock" type="Bool">
       <default>true</default>
     </entry>
+    <!-- Les fenêtres ni maximisées ni en plein écran ne passent pas sous le Dock
+         (script KWin macosdock-avoid-dock, voir install.sh). -->
+    <entry name="windowsAvoidDock" type="Bool">
+      <default>true</default>
+    </entry>
     <entry name="hideOnMaximized" type="Bool">
       <default>true</default>
     </entry>

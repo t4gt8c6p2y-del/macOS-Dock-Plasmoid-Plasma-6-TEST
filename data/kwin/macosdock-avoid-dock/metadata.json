@@ -1,0 +1,22 @@
+{
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "macOS Dock Plasmoid"
+            }
+        ],
+        "Description": "Keeps windows that are neither maximized nor fullscreen above the macOS Dock, like on macOS. Never moves or resizes maximized or fullscreen windows.",
+        "Description[de]": "Hält Fenster, die weder maximiert noch im Vollbild sind, über dem macOS-Dock, wie unter macOS. Maximierte und Vollbildfenster werden nie verschoben oder in der Größe geändert.",
+        "Description[fr]": "Garde les fenêtres ni maximisées ni en plein écran au-dessus du Dock macOS, comme sur macOS. Ne déplace et ne redimensionne jamais une fenêtre maximisée ou en plein écran.",
+        "EnabledByDefault": false,
+        "Id": "macosdock-avoid-dock",
+        "License": "GPL-2.0-or-later",
+        "Name": "macOS Dock: windows stay above the Dock",
+        "Name[de]": "macOS Dock: Fenster bleiben über dem Dock",
+        "Name[fr]": "macOS Dock : les fenêtres restent au-dessus du Dock",
+        "Version": "1.0"
+    },
+    "KPackageStructure": "KWin/Script",
+    "X-Plasma-API": "javascript",
+    "X-Plasma-MainScript": "code/main.js"
+}
