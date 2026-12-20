@@ -12,6 +12,27 @@ import org.kde.kquickcontrols as KQuickControls
 KCM.SimpleKCM {
     id: configPage
 
+    // Largeur réservée aux valeurs affichées à droite des curseurs : la plus
+    // large possible (« 1000 ms », « Désactivé »…), pour que la mise en page ne
+    // bouge pas pendant qu'on déplace un curseur.
+    readonly property real valueLabelWidth: Math.ceil(Math.max(
+        valueMetricsA.advanceWidth, valueMetricsB.advanceWidth,
+        Kirigami.Units.gridUnit * 4))
+    TextMetrics {
+        id: valueMetricsA
+        font: Qt.application.font
+        text: "1000 ms"
+    }
+    TextMetrics {
+        id: valueMetricsB
+        font: Qt.application.font
+        text: i18n("Off")
+    }
+
+    // Plus bas (Component.onCompleted) la barre de défilement est rendue
+    // permanente : qu'elle apparaisse ou disparaisse selon la hauteur de
+    // l'onglet, et toute la page se décale de sa largeur.
+
     property alias cfg_dockPosition: dockPositionCombo.currentIndex
     property alias cfg_maxScale: maxScaleSlider.value
     property alias cfg_zoomRadius: zoomRadiusSlider.value
@@ -706,7 +727,15 @@ KCM.SimpleKCM {
         }
     }
 
-    Component.onCompleted: loadPrompts()
+    Component.onCompleted: {
+        loadPrompts();
+        // Barre de défilement toujours présente (voir plus haut) ; ignoré si la
+        // version de Kirigami n'a pas cette propriété.
+        try {
+            configPage.verticalScrollBarPolicy = QQC2.ScrollBar.AlwaysOn;
+        } catch (e) {
+        }
+    }
 
     FileDialog {
         id: promptImageDialog
@@ -813,6 +842,11 @@ KCM.SimpleKCM {
                     }
 
                     QQC2.Label {
+                        // Largeur fixe : une valeur qui change de longueur (9 → 10 px)
+                        // ne doit pas faire bouger toute la page.
+                        Layout.minimumWidth: configPage.valueLabelWidth
+                        Layout.preferredWidth: configPage.valueLabelWidth
+                        horizontalAlignment: Text.AlignRight
                         text: Math.round(iconSizeSlider.value) + i18n(" px")
                     }
                 }
@@ -830,6 +864,11 @@ KCM.SimpleKCM {
                     }
 
                     QQC2.Label {
+                        // Largeur fixe : une valeur qui change de longueur (9 → 10 px)
+                        // ne doit pas faire bouger toute la page.
+                        Layout.minimumWidth: configPage.valueLabelWidth
+                        Layout.preferredWidth: configPage.valueLabelWidth
+                        horizontalAlignment: Text.AlignRight
                         text: Math.round(iconSpacingSlider.value) + i18n(" px")
                     }
                 }
@@ -854,6 +893,11 @@ KCM.SimpleKCM {
                     }
 
                     QQC2.Label {
+                        // Largeur fixe : une valeur qui change de longueur (9 → 10 px)
+                        // ne doit pas faire bouger toute la page.
+                        Layout.minimumWidth: configPage.valueLabelWidth
+                        Layout.preferredWidth: configPage.valueLabelWidth
+                        horizontalAlignment: Text.AlignRight
                         text: Math.round(dockMarginSlider.value) + i18n(" px")
                     }
                 }
@@ -871,6 +915,11 @@ KCM.SimpleKCM {
                     }
 
                     QQC2.Label {
+                        // Largeur fixe : une valeur qui change de longueur (9 → 10 px)
+                        // ne doit pas faire bouger toute la page.
+                        Layout.minimumWidth: configPage.valueLabelWidth
+                        Layout.preferredWidth: configPage.valueLabelWidth
+                        horizontalAlignment: Text.AlignRight
                         text: Math.round(dockCrossMarginSlider.value) + i18n(" px")
                     }
                 }
@@ -888,6 +937,11 @@ KCM.SimpleKCM {
                     }
 
                     QQC2.Label {
+                        // Largeur fixe : une valeur qui change de longueur (9 → 10 px)
+                        // ne doit pas faire bouger toute la page.
+                        Layout.minimumWidth: configPage.valueLabelWidth
+                        Layout.preferredWidth: configPage.valueLabelWidth
+                        horizontalAlignment: Text.AlignRight
                         text: Math.round(screenEdgeMarginSlider.value) + i18n(" px")
                     }
                 }
@@ -905,6 +959,11 @@ KCM.SimpleKCM {
                     }
 
                     QQC2.Label {
+                        // Largeur fixe : une valeur qui change de longueur (9 → 10 px)
+                        // ne doit pas faire bouger toute la page.
+                        Layout.minimumWidth: configPage.valueLabelWidth
+                        Layout.preferredWidth: configPage.valueLabelWidth
+                        horizontalAlignment: Text.AlignRight
                         text: Math.round(backgroundOpacitySlider.value * 100) + "%"
                     }
                 }
@@ -938,6 +997,11 @@ KCM.SimpleKCM {
                     }
 
                     QQC2.Label {
+                        // Largeur fixe : une valeur qui change de longueur (9 → 10 px)
+                        // ne doit pas faire bouger toute la page.
+                        Layout.minimumWidth: configPage.valueLabelWidth
+                        Layout.preferredWidth: configPage.valueLabelWidth
+                        horizontalAlignment: Text.AlignRight
                         text: Math.round(cornerRadiusSlider.value) + i18n(" px")
                     }
                 }
@@ -959,6 +1023,11 @@ KCM.SimpleKCM {
                     }
 
                     QQC2.Label {
+                        // Largeur fixe : une valeur qui change de longueur (9 → 10 px)
+                        // ne doit pas faire bouger toute la page.
+                        Layout.minimumWidth: configPage.valueLabelWidth
+                        Layout.preferredWidth: configPage.valueLabelWidth
+                        horizontalAlignment: Text.AlignRight
                         text: Math.round(borderStrengthSlider.value * 100) + "%"
                     }
                 }
@@ -983,6 +1052,11 @@ KCM.SimpleKCM {
                     }
 
                     QQC2.Label {
+                        // Largeur fixe : une valeur qui change de longueur (9 → 10 px)
+                        // ne doit pas faire bouger toute la page.
+                        Layout.minimumWidth: configPage.valueLabelWidth
+                        Layout.preferredWidth: configPage.valueLabelWidth
+                        horizontalAlignment: Text.AlignRight
                         text: borderWidthSlider.value.toFixed(1) + i18n(" px")
                     }
                 }
@@ -1007,6 +1081,11 @@ KCM.SimpleKCM {
                     }
 
                     QQC2.Label {
+                        // Largeur fixe : une valeur qui change de longueur (9 → 10 px)
+                        // ne doit pas faire bouger toute la page.
+                        Layout.minimumWidth: configPage.valueLabelWidth
+                        Layout.preferredWidth: configPage.valueLabelWidth
+                        horizontalAlignment: Text.AlignRight
                         text: Math.round(borderLightSlider.value * 100) + "%"
                     }
                 }
@@ -1031,6 +1110,11 @@ KCM.SimpleKCM {
                     }
 
                     QQC2.Label {
+                        // Largeur fixe : une valeur qui change de longueur (9 → 10 px)
+                        // ne doit pas faire bouger toute la page.
+                        Layout.minimumWidth: configPage.valueLabelWidth
+                        Layout.preferredWidth: configPage.valueLabelWidth
+                        horizontalAlignment: Text.AlignRight
                         text: wallpaperBlurSlider.value > 0.001
                             ? Math.round(wallpaperBlurSlider.value * 100) + "%"
                             : i18n("Off")
@@ -1121,6 +1205,11 @@ KCM.SimpleKCM {
                     }
 
                     QQC2.Label {
+                        // Largeur fixe : une valeur qui change de longueur (9 → 10 px)
+                        // ne doit pas faire bouger toute la page.
+                        Layout.minimumWidth: configPage.valueLabelWidth
+                        Layout.preferredWidth: configPage.valueLabelWidth
+                        horizontalAlignment: Text.AlignRight
                         text: Math.round(highlightStrengthSlider.value * 100) + "%"
                     }
                 }
@@ -1209,6 +1298,11 @@ KCM.SimpleKCM {
                     }
 
                     QQC2.Label {
+                        // Largeur fixe : une valeur qui change de longueur (9 → 10 px)
+                        // ne doit pas faire bouger toute la page.
+                        Layout.minimumWidth: configPage.valueLabelWidth
+                        Layout.preferredWidth: configPage.valueLabelWidth
+                        horizontalAlignment: Text.AlignRight
                         text: Math.round(glassThicknessSlider.value) + i18n(" px")
                     }
                 }
@@ -1227,6 +1321,11 @@ KCM.SimpleKCM {
                     }
 
                     QQC2.Label {
+                        // Largeur fixe : une valeur qui change de longueur (9 → 10 px)
+                        // ne doit pas faire bouger toute la page.
+                        Layout.minimumWidth: configPage.valueLabelWidth
+                        Layout.preferredWidth: configPage.valueLabelWidth
+                        horizontalAlignment: Text.AlignRight
                         text: Math.round(glassStrengthSlider.value * 100) + "%"
                     }
                 }
@@ -1245,6 +1344,11 @@ KCM.SimpleKCM {
                     }
 
                     QQC2.Label {
+                        // Largeur fixe : une valeur qui change de longueur (9 → 10 px)
+                        // ne doit pas faire bouger toute la page.
+                        Layout.minimumWidth: configPage.valueLabelWidth
+                        Layout.preferredWidth: configPage.valueLabelWidth
+                        horizontalAlignment: Text.AlignRight
                         text: glassProfileSlider.value.toFixed(1)
                     }
                 }
@@ -1263,6 +1367,11 @@ KCM.SimpleKCM {
                     }
 
                     QQC2.Label {
+                        // Largeur fixe : une valeur qui change de longueur (9 → 10 px)
+                        // ne doit pas faire bouger toute la page.
+                        Layout.minimumWidth: configPage.valueLabelWidth
+                        Layout.preferredWidth: configPage.valueLabelWidth
+                        horizontalAlignment: Text.AlignRight
                         text: Math.round(glassDispersionSlider.value * 100) + "%"
                     }
                 }
@@ -1289,6 +1398,11 @@ KCM.SimpleKCM {
                     }
 
                     QQC2.Label {
+                        // Largeur fixe : une valeur qui change de longueur (9 → 10 px)
+                        // ne doit pas faire bouger toute la page.
+                        Layout.minimumWidth: configPage.valueLabelWidth
+                        Layout.preferredWidth: configPage.valueLabelWidth
+                        horizontalAlignment: Text.AlignRight
                         text: maxScaleSlider.value.toFixed(2) + "×"
                     }
                 }
@@ -1306,6 +1420,11 @@ KCM.SimpleKCM {
                     }
 
                     QQC2.Label {
+                        // Largeur fixe : une valeur qui change de longueur (9 → 10 px)
+                        // ne doit pas faire bouger toute la page.
+                        Layout.minimumWidth: configPage.valueLabelWidth
+                        Layout.preferredWidth: configPage.valueLabelWidth
+                        horizontalAlignment: Text.AlignRight
                         text: Math.round(zoomRadiusSlider.value) + i18n(" px")
                     }
                 }
@@ -1339,6 +1458,11 @@ KCM.SimpleKCM {
                     }
 
                     QQC2.Label {
+                        // Largeur fixe : une valeur qui change de longueur (9 → 10 px)
+                        // ne doit pas faire bouger toute la page.
+                        Layout.minimumWidth: configPage.valueLabelWidth
+                        Layout.preferredWidth: configPage.valueLabelWidth
+                        horizontalAlignment: Text.AlignRight
                         text: magnificationSpringSlider.value.toFixed(1)
                     }
                 }
@@ -1356,6 +1480,11 @@ KCM.SimpleKCM {
                     }
 
                     QQC2.Label {
+                        // Largeur fixe : une valeur qui change de longueur (9 → 10 px)
+                        // ne doit pas faire bouger toute la page.
+                        Layout.minimumWidth: configPage.valueLabelWidth
+                        Layout.preferredWidth: configPage.valueLabelWidth
+                        horizontalAlignment: Text.AlignRight
                         text: magnificationDampingSlider.value.toFixed(2)
                     }
                 }
@@ -1373,6 +1502,11 @@ KCM.SimpleKCM {
                     }
 
                     QQC2.Label {
+                        // Largeur fixe : une valeur qui change de longueur (9 → 10 px)
+                        // ne doit pas faire bouger toute la page.
+                        Layout.minimumWidth: configPage.valueLabelWidth
+                        Layout.preferredWidth: configPage.valueLabelWidth
+                        horizontalAlignment: Text.AlignRight
                         text: Math.round(clickBounceHeightSlider.value) + i18n(" px")
                     }
                 }
@@ -1390,6 +1524,11 @@ KCM.SimpleKCM {
                     }
 
                     QQC2.Label {
+                        // Largeur fixe : une valeur qui change de longueur (9 → 10 px)
+                        // ne doit pas faire bouger toute la page.
+                        Layout.minimumWidth: configPage.valueLabelWidth
+                        Layout.preferredWidth: configPage.valueLabelWidth
+                        horizontalAlignment: Text.AlignRight
                         text: Math.round(launchBounceHeightSlider.value) + i18n(" px")
                     }
                 }
@@ -1407,6 +1546,11 @@ KCM.SimpleKCM {
                     }
 
                     QQC2.Label {
+                        // Largeur fixe : une valeur qui change de longueur (9 → 10 px)
+                        // ne doit pas faire bouger toute la page.
+                        Layout.minimumWidth: configPage.valueLabelWidth
+                        Layout.preferredWidth: configPage.valueLabelWidth
+                        horizontalAlignment: Text.AlignRight
                         text: Math.round(dockRevealDurationSlider.value) + i18n(" ms")
                     }
                 }
@@ -1424,6 +1568,11 @@ KCM.SimpleKCM {
                     }
 
                     QQC2.Label {
+                        // Largeur fixe : une valeur qui change de longueur (9 → 10 px)
+                        // ne doit pas faire bouger toute la page.
+                        Layout.minimumWidth: configPage.valueLabelWidth
+                        Layout.preferredWidth: configPage.valueLabelWidth
+                        horizontalAlignment: Text.AlignRight
                         text: Math.round(dockHideDurationSlider.value) + i18n(" ms")
                     }
                 }
@@ -1441,6 +1590,11 @@ KCM.SimpleKCM {
                     }
 
                     QQC2.Label {
+                        // Largeur fixe : une valeur qui change de longueur (9 → 10 px)
+                        // ne doit pas faire bouger toute la page.
+                        Layout.minimumWidth: configPage.valueLabelWidth
+                        Layout.preferredWidth: configPage.valueLabelWidth
+                        horizontalAlignment: Text.AlignRight
                         text: Math.round(appGroupPopupDurationSlider.value)
                             + i18n(" ms")
                     }
@@ -1459,6 +1613,11 @@ KCM.SimpleKCM {
                     }
 
                     QQC2.Label {
+                        // Largeur fixe : une valeur qui change de longueur (9 → 10 px)
+                        // ne doit pas faire bouger toute la page.
+                        Layout.minimumWidth: configPage.valueLabelWidth
+                        Layout.preferredWidth: configPage.valueLabelWidth
+                        horizontalAlignment: Text.AlignRight
                         text: appGroupPopupOvershootSlider.value.toFixed(2)
                     }
                 }
@@ -1476,6 +1635,11 @@ KCM.SimpleKCM {
                     }
 
                     QQC2.Label {
+                        // Largeur fixe : une valeur qui change de longueur (9 → 10 px)
+                        // ne doit pas faire bouger toute la page.
+                        Layout.minimumWidth: configPage.valueLabelWidth
+                        Layout.preferredWidth: configPage.valueLabelWidth
+                        horizontalAlignment: Text.AlignRight
                         text: Math.round((folderHoverScaleSlider.value - 1) * 100)
                             + "%"
                     }
@@ -1866,6 +2030,11 @@ KCM.SimpleKCM {
                     }
 
                     QQC2.Label {
+                        // Largeur fixe : une valeur qui change de longueur (9 → 10 px)
+                        // ne doit pas faire bouger toute la page.
+                        Layout.minimumWidth: configPage.valueLabelWidth
+                        Layout.preferredWidth: configPage.valueLabelWidth
+                        horizontalAlignment: Text.AlignRight
                         text: Math.round(maximizedRevealDelaySlider.value) + i18n(" ms")
                     }
                 }
@@ -1983,6 +2152,11 @@ KCM.SimpleKCM {
                     }
 
                     QQC2.Label {
+                        // Largeur fixe : une valeur qui change de longueur (9 → 10 px)
+                        // ne doit pas faire bouger toute la page.
+                        Layout.minimumWidth: configPage.valueLabelWidth
+                        Layout.preferredWidth: configPage.valueLabelWidth
+                        horizontalAlignment: Text.AlignRight
                         text: Math.round(spotlightGlassDarkenSlider.value * 100) + "%"
                     }
                 }
@@ -2000,6 +2174,11 @@ KCM.SimpleKCM {
                     }
 
                     QQC2.Label {
+                        // Largeur fixe : une valeur qui change de longueur (9 → 10 px)
+                        // ne doit pas faire bouger toute la page.
+                        Layout.minimumWidth: configPage.valueLabelWidth
+                        Layout.preferredWidth: configPage.valueLabelWidth
+                        horizontalAlignment: Text.AlignRight
                         text: Math.round(spotlightGlassTintSlider.value * 100) + "%"
                     }
                 }
@@ -2029,6 +2208,11 @@ KCM.SimpleKCM {
                     }
 
                     QQC2.Label {
+                        // Largeur fixe : une valeur qui change de longueur (9 → 10 px)
+                        // ne doit pas faire bouger toute la page.
+                        Layout.minimumWidth: configPage.valueLabelWidth
+                        Layout.preferredWidth: configPage.valueLabelWidth
+                        horizontalAlignment: Text.AlignRight
                         text: Math.round(spotlightMenuBlurSlider.value) + i18n(" px")
                     }
                 }
@@ -2046,6 +2230,11 @@ KCM.SimpleKCM {
                     }
 
                     QQC2.Label {
+                        // Largeur fixe : une valeur qui change de longueur (9 → 10 px)
+                        // ne doit pas faire bouger toute la page.
+                        Layout.minimumWidth: configPage.valueLabelWidth
+                        Layout.preferredWidth: configPage.valueLabelWidth
+                        horizontalAlignment: Text.AlignRight
                         text: Math.round(spotlightMenuThicknessSlider.value) + i18n(" px")
                     }
                 }
@@ -2063,6 +2252,11 @@ KCM.SimpleKCM {
                     }
 
                     QQC2.Label {
+                        // Largeur fixe : une valeur qui change de longueur (9 → 10 px)
+                        // ne doit pas faire bouger toute la page.
+                        Layout.minimumWidth: configPage.valueLabelWidth
+                        Layout.preferredWidth: configPage.valueLabelWidth
+                        horizontalAlignment: Text.AlignRight
                         text: Math.round(spotlightMenuRefractionSlider.value) + "%"
                     }
                 }
@@ -2080,6 +2274,11 @@ KCM.SimpleKCM {
                     }
 
                     QQC2.Label {
+                        // Largeur fixe : une valeur qui change de longueur (9 → 10 px)
+                        // ne doit pas faire bouger toute la page.
+                        Layout.minimumWidth: configPage.valueLabelWidth
+                        Layout.preferredWidth: configPage.valueLabelWidth
+                        horizontalAlignment: Text.AlignRight
                         text: spotlightMenuIorSlider.value.toFixed(2)
                     }
                 }
@@ -2097,6 +2296,11 @@ KCM.SimpleKCM {
                     }
 
                     QQC2.Label {
+                        // Largeur fixe : une valeur qui change de longueur (9 → 10 px)
+                        // ne doit pas faire bouger toute la page.
+                        Layout.minimumWidth: configPage.valueLabelWidth
+                        Layout.preferredWidth: configPage.valueLabelWidth
+                        horizontalAlignment: Text.AlignRight
                         text: Math.round(spotlightMenuChromaSlider.value * 100) + "%"
                     }
                 }
@@ -2114,6 +2318,11 @@ KCM.SimpleKCM {
                     }
 
                     QQC2.Label {
+                        // Largeur fixe : une valeur qui change de longueur (9 → 10 px)
+                        // ne doit pas faire bouger toute la page.
+                        Layout.minimumWidth: configPage.valueLabelWidth
+                        Layout.preferredWidth: configPage.valueLabelWidth
+                        horizontalAlignment: Text.AlignRight
                         text: Math.round(spotlightMenuSpecSlider.value * 100) + "%"
                     }
                 }
@@ -2131,6 +2340,11 @@ KCM.SimpleKCM {
                     }
 
                     QQC2.Label {
+                        // Largeur fixe : une valeur qui change de longueur (9 → 10 px)
+                        // ne doit pas faire bouger toute la page.
+                        Layout.minimumWidth: configPage.valueLabelWidth
+                        Layout.preferredWidth: configPage.valueLabelWidth
+                        horizontalAlignment: Text.AlignRight
                         text: "×" + spotlightMenuSpeedSlider.value.toFixed(2)
                     }
                 }
@@ -2175,6 +2389,11 @@ KCM.SimpleKCM {
                     }
 
                     QQC2.Label {
+                        // Largeur fixe : une valeur qui change de longueur (9 → 10 px)
+                        // ne doit pas faire bouger toute la page.
+                        Layout.minimumWidth: configPage.valueLabelWidth
+                        Layout.preferredWidth: configPage.valueLabelWidth
+                        horizontalAlignment: Text.AlignRight
                         text: Math.round(menuCornerRadiusSlider.value) + i18n(" px")
                     }
                 }
@@ -2200,6 +2419,11 @@ KCM.SimpleKCM {
                     }
 
                     QQC2.Label {
+                        // Largeur fixe : une valeur qui change de longueur (9 → 10 px)
+                        // ne doit pas faire bouger toute la page.
+                        Layout.minimumWidth: configPage.valueLabelWidth
+                        Layout.preferredWidth: configPage.valueLabelWidth
+                        horizontalAlignment: Text.AlignRight
                         text: Math.round(menuItemCornerRadiusSlider.value) + i18n(" px")
                     }
                 }
@@ -2240,6 +2464,11 @@ KCM.SimpleKCM {
                     }
 
                     QQC2.Label {
+                        // Largeur fixe : une valeur qui change de longueur (9 → 10 px)
+                        // ne doit pas faire bouger toute la page.
+                        Layout.minimumWidth: configPage.valueLabelWidth
+                        Layout.preferredWidth: configPage.valueLabelWidth
+                        horizontalAlignment: Text.AlignRight
                         text: Math.round(spotlightBorderStrengthSlider.value * 100) + "%"
                     }
                 }
@@ -2257,6 +2486,11 @@ KCM.SimpleKCM {
                     }
 
                     QQC2.Label {
+                        // Largeur fixe : une valeur qui change de longueur (9 → 10 px)
+                        // ne doit pas faire bouger toute la page.
+                        Layout.minimumWidth: configPage.valueLabelWidth
+                        Layout.preferredWidth: configPage.valueLabelWidth
+                        horizontalAlignment: Text.AlignRight
                         text: spotlightBorderWidthSlider.value.toFixed(1) + i18n(" px")
                     }
                 }

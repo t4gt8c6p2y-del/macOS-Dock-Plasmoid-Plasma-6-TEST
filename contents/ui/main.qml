@@ -5789,13 +5789,38 @@ PlasmoidItem {
                         root.taskDockStartIndex
                             + root.visualIndexForModelIndex(index))
 
+                    // Position transversale (relative à la fenêtre de bord)
+                    // de l'emplacement que l'icône occupera quand le Dock sera
+                    // affiché. Avant, le rectangle publié était la bande de
+                    // 4 px au ras de l'écran : la lampe magique y écrasait la
+                    // fenêtre en une simple ligne horizontale. Le rectangle a
+                    // maintenant la taille d'une icône, à sa place réelle ; il
+                    // dépasse de la fenêtre de bord, ce qui est sans effet pour
+                    // KWin (le rectangle est seulement décalé de la position de
+                    // la surface).
+                    readonly property real proxyCrossPos: {
+                        var iconStart = root.baseIconCrossCenter()
+                            - root.baseIconSize / 2;
+                        if (root.dockLocation === PlasmaCore.Types.TopEdge
+                                || root.dockLocation
+                                    === PlasmaCore.Types.LeftEdge) {
+                            return root.panelEdgeMargin + iconStart;
+                        }
+                        if (root.dockLocation === PlasmaCore.Types.RightEdge) {
+                            return edgeWindow.width - root.panelEdgeMargin
+                                - root.baseWindowWidth + iconStart;
+                        }
+                        return edgeWindow.height - root.panelEdgeMargin
+                            - root.baseWindowHeight + iconStart;
+                    }
+
                     // Unsichtbar, aber nicht `visible: false` — die Geometrie
                     // eines Items muss im Szenengraph auflösbar bleiben.
                     opacity: 0
-                    width: root.isVertical ? edgeWindow.width : root.baseIconSize
-                    height: root.isVertical ? root.baseIconSize : edgeWindow.height
-                    x: root.isVertical ? 0 : proxyCenter - width / 2
-                    y: root.isVertical ? proxyCenter - height / 2 : 0
+                    width: root.baseIconSize
+                    height: root.baseIconSize
+                    x: root.isVertical ? proxyCrossPos : proxyCenter - width / 2
+                    y: root.isVertical ? proxyCenter - height / 2 : proxyCrossPos
 
                     function publishEdgeGeometry() {
                         // Quand le Dock est affiché, c'est lui qui publie la
