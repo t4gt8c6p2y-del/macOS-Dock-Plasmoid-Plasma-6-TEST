@@ -29,6 +29,37 @@ KCM.SimpleKCM {
         text: i18n("Off")
     }
 
+    // Mode des formulaires : deux colonnes (libellés à gauche, champs à
+    // droite) si la zone est assez large, une seule colonne sinon. Kirigami
+    // décide normalement tout seul d'après la largeur des contenus, et ce calcul
+    // bascule d'un mode à l'autre au moindre changement (valeur d'un curseur,
+    // barre de défilement, retour de la souris dans la fenêtre) : la page saute
+    // alors sous le pointeur. Ici, seule la largeur de la zone compte, avec une
+    // marge d'hystérésis.
+    readonly property real formAreaWidth: tabStack.width
+    property bool formWide: false
+    function updateFormWide() {
+        var wideAt = Kirigami.Units.gridUnit * 48;
+        var narrowAt = Kirigami.Units.gridUnit * 45;
+        if (formAreaWidth >= wideAt) {
+            formWide = true;
+        } else if (formAreaWidth <= narrowAt) {
+            formWide = false;
+        }
+    }
+    onFormAreaWidthChanged: updateFormWide()
+
+    // Largeur d'un onglet : la largeur de la barre, répartie au prorata du
+    // texte de chaque onglet.
+    readonly property real tabsImplicitTotal: tabButton0.implicitWidth
+        + tabButton1.implicitWidth + tabButton2.implicitWidth
+        + tabButton3.implicitWidth + tabButton4.implicitWidth
+        + tabButton5.implicitWidth + tabButton6.implicitWidth
+    function tabButtonWidth(button) {
+        return Math.floor(tabBar.width * button.implicitWidth
+            / Math.max(1, tabsImplicitTotal));
+    }
+
     // Plus bas (Component.onCompleted) la barre de défilement est rendue
     // permanente : qu'elle apparaisse ou disparaisse selon la hauteur de
     // l'onglet, et toute la page se décale de sa largeur.
@@ -729,6 +760,7 @@ KCM.SimpleKCM {
 
     Component.onCompleted: {
         loadPrompts();
+        updateFormWide();
         // Barre de défilement toujours présente (voir plus haut) ; ignoré si la
         // version de Kirigami n'a pas cette propriété.
         try {
@@ -777,37 +809,64 @@ KCM.SimpleKCM {
         anchors.right: parent.right
         spacing: Kirigami.Units.largeSpacing
 
-        QQC2.TabBar {
-            id: tabBar
+        // La barre prend exactement la largeur disponible et répartit sa
+        // largeur entre les onglets au prorata de leur texte : les sept onglets
+        // restent tous visibles, même dans une fenêtre étroite (sinon la barre
+        // défile et saute vers la droite pour montrer l'onglet courant).
+        Item {
+            id: tabBarHost
 
             Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            implicitWidth: 0
+            implicitHeight: tabBar.implicitHeight
 
-            QQC2.TabButton {
-                text: i18n("Appearance")
-            }
+            QQC2.TabBar {
+                id: tabBar
 
-            QQC2.TabButton {
-                text: i18n("Glass")
-            }
+                width: tabBarHost.width
 
-            QQC2.TabButton {
-                text: i18n("Animation")
-            }
+                QQC2.TabButton {
+                    id: tabButton0
+                    text: i18n("Appearance")
+                    width: configPage.tabButtonWidth(tabButton0)
+                }
 
-            QQC2.TabButton {
-                text: i18n("Dock items")
-            }
+                QQC2.TabButton {
+                    id: tabButton1
+                    text: i18n("Glass")
+                    width: configPage.tabButtonWidth(tabButton1)
+                }
 
-            QQC2.TabButton {
-                text: i18n("Miscellaneous")
-            }
+                QQC2.TabButton {
+                    id: tabButton2
+                    text: i18n("Animation")
+                    width: configPage.tabButtonWidth(tabButton2)
+                }
 
-            QQC2.TabButton {
-                text: i18n("Spotlight")
-            }
+                QQC2.TabButton {
+                    id: tabButton3
+                    text: i18n("Dock items")
+                    width: configPage.tabButtonWidth(tabButton3)
+                }
 
-            QQC2.TabButton {
-                text: i18n("Siri AI")
+                QQC2.TabButton {
+                    id: tabButton4
+                    text: i18n("Miscellaneous")
+                    width: configPage.tabButtonWidth(tabButton4)
+                }
+
+                QQC2.TabButton {
+                    id: tabButton5
+                    text: i18n("Spotlight")
+                    width: configPage.tabButtonWidth(tabButton5)
+                }
+
+                QQC2.TabButton {
+                    id: tabButton6
+                    text: i18n("Siri AI")
+                    width: configPage.tabButtonWidth(tabButton6)
+                }
             }
         }
 
@@ -822,6 +881,11 @@ KCM.SimpleKCM {
             currentIndex: tabBar.currentIndex
 
             Kirigami.FormLayout {
+                // Mode décidé par la page (largeur seule), pas par Kirigami :
+                // son calcul dépend de la largeur des contenus et fait sauter
+                // le formulaire d'une colonne à deux colonnes.
+                wideMode: configPage.formWide
+
                 QQC2.ComboBox {
                     id: dockPositionCombo
 
@@ -875,6 +939,7 @@ KCM.SimpleKCM {
 
                 QQC2.Label {
                     Layout.fillWidth: true
+                    Layout.maximumWidth: Kirigami.Units.gridUnit * 25
                     wrapMode: Text.WordWrap
                     text: i18n("The spacing stays exactly as set here. It is reduced only when the Dock is about to touch the edges of the screen, so the icons never leave it.")
                     opacity: 0.78
@@ -1034,6 +1099,7 @@ KCM.SimpleKCM {
 
                 QQC2.Label {
                     Layout.fillWidth: true
+                    Layout.maximumWidth: Kirigami.Units.gridUnit * 25
                     wrapMode: Text.WordWrap
                     text: i18n("Brightness of the border: 100 % is a solid outline, 0 % removes it.")
                     opacity: 0.78
@@ -1092,6 +1158,7 @@ KCM.SimpleKCM {
 
                 QQC2.Label {
                     Layout.fillWidth: true
+                    Layout.maximumWidth: Kirigami.Units.gridUnit * 25
                     wrapMode: Text.WordWrap
                     text: i18n("Intensity of the light that follows the mouse along the border: 100 % is the original look, 0 % turns the light off.")
                     opacity: 0.78
@@ -1123,6 +1190,7 @@ KCM.SimpleKCM {
 
                 QQC2.Label {
                     Layout.fillWidth: true
+                    Layout.maximumWidth: Kirigami.Units.gridUnit * 25
                     wrapMode: Text.WordWrap
                     text: i18n("Blurs what is behind the Dock (the wallpaper and, in real time, the windows that pass behind it); the higher the value, the blurrier. 0 % turns the blur off. The Dock draws this itself: KWin is not used.")
                     opacity: 0.78
@@ -1137,6 +1205,7 @@ KCM.SimpleKCM {
 
                 QQC2.Label {
                     Layout.fillWidth: true
+                    Layout.maximumWidth: Kirigami.Units.gridUnit * 25
                     wrapMode: Text.WordWrap
                     text: i18n("If the border stays white, check the detected wallpaper below or choose the image yourself.")
                     opacity: 0.78
@@ -1251,6 +1320,11 @@ KCM.SimpleKCM {
             // Onglet Glass : Liquid Glass dessiné par le Dock
             // ---------------------------------------------------------------
             Kirigami.FormLayout {
+                // Mode décidé par la page (largeur seule), pas par Kirigami :
+                // son calcul dépend de la largeur des contenus et fait sauter
+                // le formulaire d'une colonne à deux colonnes.
+                wideMode: configPage.formWide
+
                 QQC2.CheckBox {
                     id: glassManageCheckBox
 
@@ -1260,6 +1334,7 @@ KCM.SimpleKCM {
 
                 QQC2.Label {
                     Layout.fillWidth: true
+                    Layout.maximumWidth: Kirigami.Units.gridUnit * 25
                     wrapMode: Text.WordWrap
                     text: i18n("The Dock draws the glass itself, without KWin: it never changes the desktop effects. The blur is set in the Appearance tab (Background blur); the tint is the Background opacity.")
                     opacity: 0.78
@@ -1274,6 +1349,7 @@ KCM.SimpleKCM {
 
                 QQC2.Label {
                     Layout.fillWidth: true
+                    Layout.maximumWidth: Kirigami.Units.gridUnit * 25
                     wrapMode: Text.WordWrap
                     text: i18n("Applies to the background blur and to Liquid Glass. The windows are captured through PipeWire, like the window previews (Wayland only), so moving a window behind the Dock is visible through the glass. Untick it to show only the wallpaper.")
                     opacity: 0.78
@@ -1378,6 +1454,7 @@ KCM.SimpleKCM {
 
                 QQC2.Label {
                     Layout.fillWidth: true
+                    Layout.maximumWidth: Kirigami.Units.gridUnit * 25
                     wrapMode: Text.WordWrap
                     text: i18n("The light that follows the mouse around the Dock border is set in the Appearance tab.")
                     opacity: 0.78
@@ -1385,6 +1462,11 @@ KCM.SimpleKCM {
             }
 
             Kirigami.FormLayout {
+                // Mode décidé par la page (largeur seule), pas par Kirigami :
+                // son calcul dépend de la largeur des contenus et fait sauter
+                // le formulaire d'une colonne à deux colonnes.
+                wideMode: configPage.formWide
+
                 RowLayout {
                     Kirigami.FormData.label: i18n("Maximum magnification:")
 
@@ -1440,6 +1522,7 @@ KCM.SimpleKCM {
                 QQC2.Label {
                     Kirigami.FormData.label: i18n("Magnification dynamics:")
                     Layout.fillWidth: true
+                    Layout.maximumWidth: Kirigami.Units.gridUnit * 25
                     wrapMode: Text.WordWrap
                     text: i18n("Response controls speed; damping controls how firmly the magnification settles without oscillating.")
                     opacity: 0.78
@@ -1647,6 +1730,11 @@ KCM.SimpleKCM {
             }
 
             Kirigami.FormLayout {
+                // Mode décidé par la page (largeur seule), pas par Kirigami :
+                // son calcul dépend de la largeur des contenus et fait sauter
+                // le formulaire d'une colonne à deux colonnes.
+                wideMode: configPage.formWide
+
                 QQC2.CheckBox {
                     id: useThemeIndicatorCheckBox
 
@@ -1828,6 +1916,7 @@ KCM.SimpleKCM {
 
                 QQC2.Label {
                     Layout.fillWidth: true
+                    Layout.maximumWidth: Kirigami.Units.gridUnit * 25
                     wrapMode: Text.WordWrap
                     text: i18n("Both are ordinary pinned icons: drag them anywhere in the Dock. Unticking a box removes the icon, ticking it again pins it back at the start.")
                     opacity: 0.78
@@ -1842,6 +1931,7 @@ KCM.SimpleKCM {
 
                 QQC2.Label {
                     Layout.fillWidth: true
+                    Layout.maximumWidth: Kirigami.Units.gridUnit * 25
                     wrapMode: Text.WordWrap
                     text: i18n("The Windows key and KRunner settings are changed by install.sh (script spotlight-integration.sh); this option only lets Spotlight answer KRunner's calls. Apps, files and clipboard modes are chosen with the button on the left of the search bar.")
                     opacity: 0.78
@@ -1890,6 +1980,7 @@ KCM.SimpleKCM {
                 QQC2.Label {
                     Kirigami.FormData.label: i18n("Desktop names:")
                     Layout.fillWidth: true
+                    Layout.maximumWidth: Kirigami.Units.gridUnit * 25
                     visible: showDesktopSwitcherCheckBox.checked
                         && desktopSwitcherLabelModeCombo.currentIndex === 1
                     wrapMode: Text.WordWrap
@@ -1968,6 +2059,7 @@ KCM.SimpleKCM {
                 QQC2.Label {
                     Kirigami.FormData.label: i18n("Folder view:")
                     Layout.fillWidth: true
+                    Layout.maximumWidth: Kirigami.Units.gridUnit * 25
                     visible: showFolderViewCheckBox.checked
                     wrapMode: Text.WordWrap
                     text: i18n("If no folder is selected, the Downloads folder is used. Drag folders from the file manager onto the Dock to add more stacks.")
@@ -1995,6 +2087,11 @@ KCM.SimpleKCM {
             }
 
             Kirigami.FormLayout {
+                // Mode décidé par la page (largeur seule), pas par Kirigami :
+                // son calcul dépend de la largeur des contenus et fait sauter
+                // le formulaire d'une colonne à deux colonnes.
+                wideMode: configPage.formWide
+
                 QQC2.CheckBox {
                     id: hideOnMaximizedCheckBox
 
@@ -2060,6 +2157,7 @@ KCM.SimpleKCM {
                 QQC2.Label {
                     Kirigami.FormData.label: i18n("Dock content:")
                     Layout.fillWidth: true
+                    Layout.maximumWidth: Kirigami.Units.gridUnit * 25
                     wrapMode: Text.WordWrap
                     text: i18n("Running applications appear automatically. Right-click an icon to keep it in the Dock, unpin it, or move it. The widget does not include fixed launchers.")
                     opacity: 0.78
@@ -2068,6 +2166,7 @@ KCM.SimpleKCM {
                 QQC2.Label {
                     Kirigami.FormData.label: i18n("Standalone placement:")
                     Layout.fillWidth: true
+                    Layout.maximumWidth: Kirigami.Units.gridUnit * 25
                     wrapMode: Text.WordWrap
                     text: i18n("Place this widget directly on the Plasma desktop, not inside a panel. The invisible desktop widget only stores settings; the Dock itself uses a separate transparent window anchored to the selected screen edge and centered along it. BetterBlur can blur that window directly.")
                     opacity: 0.78
@@ -2120,8 +2219,14 @@ KCM.SimpleKCM {
 
             // Onglet Spotlight : verre (Liquid Glass) propre au Spotlight.
             Kirigami.FormLayout {
+                // Mode décidé par la page (largeur seule), pas par Kirigami :
+                // son calcul dépend de la largeur des contenus et fait sauter
+                // le formulaire d'une colonne à deux colonnes.
+                wideMode: configPage.formWide
+
                 QQC2.Label {
                     Layout.fillWidth: true
+                    Layout.maximumWidth: Kirigami.Units.gridUnit * 25
                     wrapMode: Text.WordWrap
                     text: i18n("The Spotlight draws its own glass, like the Dock does, but with its own settings: it does not use KWin or the external Liquid Glass application, and it never changes the Dock glass.")
                     opacity: 0.78
@@ -2190,6 +2295,7 @@ KCM.SimpleKCM {
 
                 QQC2.Label {
                     Layout.fillWidth: true
+                    Layout.maximumWidth: Kirigami.Units.gridUnit * 25
                     wrapMode: Text.WordWrap
                     text: i18n("Liquid Glass of the application menu, taken from the Liquid Glass widgets project: the edges bend what is behind them like a glass dome. These settings only change the application menu.")
                     opacity: 0.78
@@ -2371,6 +2477,7 @@ KCM.SimpleKCM {
 
                 QQC2.Label {
                     Layout.fillWidth: true
+                    Layout.maximumWidth: Kirigami.Units.gridUnit * 25
                     wrapMode: Text.WordWrap
                     text: i18n("The same corners for all the menus: the “…” menus and right-click menus of Spotlight and Siri AI, and the menus of the Dock. Reopen a menu to see the change.")
                     opacity: 0.78
@@ -2430,6 +2537,7 @@ KCM.SimpleKCM {
 
                 QQC2.Label {
                     Layout.fillWidth: true
+                    Layout.maximumWidth: Kirigami.Units.gridUnit * 25
                     wrapMode: Text.WordWrap
                     text: i18n("The highlight drawn on the menu entry under the pointer. Its corners cannot be rounder than half the height of an entry.")
                     opacity: 0.78
@@ -2497,6 +2605,7 @@ KCM.SimpleKCM {
 
                 QQC2.Label {
                     Layout.fillWidth: true
+                    Layout.maximumWidth: Kirigami.Units.gridUnit * 25
                     wrapMode: Text.WordWrap
                     text: i18n("Each part of the border takes the color of what is behind it: if half of the background is blue and the other half red, the border is half blue and half red. A window placed behind the Spotlight changes the border too.")
                     opacity: 0.78
@@ -2506,6 +2615,11 @@ KCM.SimpleKCM {
 
             // Onglet Siri IA : apparence, assistants (clés) et prompts.
             Kirigami.FormLayout {
+                // Mode décidé par la page (largeur seule), pas par Kirigami :
+                // son calcul dépend de la largeur des contenus et fait sauter
+                // le formulaire d'une colonne à deux colonnes.
+                wideMode: configPage.formWide
+
                 Kirigami.Separator {
                     Kirigami.FormData.isSection: true
                     Kirigami.FormData.label: i18n("Appearance")
@@ -2521,6 +2635,7 @@ KCM.SimpleKCM {
 
                 QQC2.Label {
                     Layout.fillWidth: true
+                    Layout.maximumWidth: Kirigami.Units.gridUnit * 25
                     wrapMode: Text.WordWrap
                     text: i18n("Colors of the Siri AI application window. The Spotlight keeps its own glass look.")
                     opacity: 0.78
@@ -2535,6 +2650,7 @@ KCM.SimpleKCM {
 
                 QQC2.Label {
                     Layout.fillWidth: true
+                    Layout.maximumWidth: Kirigami.Units.gridUnit * 25
                     wrapMode: Text.WordWrap
                     text: i18n("Like the sidebar of the Settings application: only the sidebar of the Siri AI window is translucent and blurs the windows and the wallpaper behind it. The right pane stays opaque. The strength of the blur is the one of the KWin blur effect.")
                     opacity: 0.78
@@ -2555,6 +2671,7 @@ KCM.SimpleKCM {
 
                 QQC2.Label {
                     Layout.fillWidth: true
+                    Layout.maximumWidth: Kirigami.Units.gridUnit * 25
                     wrapMode: Text.WordWrap
                     text: i18n("Keys are stored only in your Plasma configuration (~/.config), never in the Git repository, and “Copy style” does not include them. You can switch assistant at any time from the “…” menu of Spotlight or from Siri AI.")
                     opacity: 0.78
@@ -2609,6 +2726,7 @@ KCM.SimpleKCM {
                         id: geminiTestResult
 
                         Layout.fillWidth: true
+                        Layout.maximumWidth: Kirigami.Units.gridUnit * 25
                         wrapMode: Text.WordWrap
                         opacity: 0.85
                     }
@@ -2623,6 +2741,7 @@ KCM.SimpleKCM {
 
                 QQC2.Label {
                     Layout.fillWidth: true
+                    Layout.maximumWidth: Kirigami.Units.gridUnit * 25
                     wrapMode: Text.WordWrap
                     text: i18n("Without web search, Gemini only knows what it learned during training and may wrongly claim that a recent model or product does not exist. With it, Gemini looks things up before answering and lists the pages it used. The free tier limits the number of searches per day.")
                     opacity: 0.78
@@ -2630,6 +2749,7 @@ KCM.SimpleKCM {
 
                 QQC2.Label {
                     Layout.fillWidth: true
+                    Layout.maximumWidth: Kirigami.Units.gridUnit * 25
                     wrapMode: Text.WordWrap
                     text: i18n("Create a free key at aistudio.google.com/apikey. The free tier has daily limits, and Google may use free-tier requests to improve its products.")
                     opacity: 0.78
@@ -2685,6 +2805,7 @@ KCM.SimpleKCM {
                         id: groqTestResult
 
                         Layout.fillWidth: true
+                        Layout.maximumWidth: Kirigami.Units.gridUnit * 25
                         wrapMode: Text.WordWrap
                         opacity: 0.85
                     }
@@ -2692,6 +2813,7 @@ KCM.SimpleKCM {
 
                 QQC2.Label {
                     Layout.fillWidth: true
+                    Layout.maximumWidth: Kirigami.Units.gridUnit * 25
                     wrapMode: Text.WordWrap
                     text: i18n("Groq runs open models (Llama, GPT-OSS…) very fast. The free plan has per-minute and per-day limits for each model, with no card required. Every model your key can use also appears in the “…” menu of Spotlight and in Siri AI. Groq does not search the web here.")
                     opacity: 0.78
@@ -2721,6 +2843,7 @@ KCM.SimpleKCM {
 
                 QQC2.Label {
                     Layout.fillWidth: true
+                    Layout.maximumWidth: Kirigami.Units.gridUnit * 25
                     wrapMode: Text.WordWrap
                     visible: glmBackendCombo.currentIndex === 0
                     text: i18n("OpenCode only lets its free models be used from OpenCode itself, so this mode runs the “opencode” command (install it from opencode.ai). No key is needed here.")
@@ -2787,6 +2910,7 @@ KCM.SimpleKCM {
 
                 QQC2.Label {
                     Layout.fillWidth: true
+                    Layout.maximumWidth: Kirigami.Units.gridUnit * 25
                     wrapMode: Text.WordWrap
                     text: i18n("Any service compatible with the OpenAI chat API works (OpenRouter, Groq, Mistral, a local Ollama at http://localhost:11434/v1…).")
                     opacity: 0.78
@@ -2799,6 +2923,7 @@ KCM.SimpleKCM {
 
                 QQC2.Label {
                     Layout.fillWidth: true
+                    Layout.maximumWidth: Kirigami.Units.gridUnit * 25
                     wrapMode: Text.WordWrap
                     text: i18n("Save the prompts you type often. Each one appears as a round button above the message bar, in Siri AI and when you talk to it from the Spotlight or a screenshot. A click puts its text in the message bar, ready to be sent or completed. Nothing is shown if the list is empty.")
                     opacity: 0.78
@@ -2985,6 +3110,7 @@ KCM.SimpleKCM {
 
                 QQC2.Label {
                     Layout.fillWidth: true
+                    Layout.maximumWidth: Kirigami.Units.gridUnit * 25
                     wrapMode: Text.WordWrap
                     visible: promptModel.count === 0
                     text: i18n("No prompt yet.")

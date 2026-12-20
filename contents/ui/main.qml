@@ -1795,6 +1795,61 @@ PlasmoidItem {
     property int backdropWindowCount: -1
     property bool backdropUpdatePending: false
 
+    // Fenêtres tout juste restaurées après une réduction. KWin les anime
+    // (lampe magique…) en les faisant grandir depuis l'icône, mais leur
+    // géométrie est déjà celle de la fenêtre entière. Si le verre du Dock les
+    // montrait tout de suite, on verrait sur ses deux extrémités (en bas à
+    // gauche et à droite) la fenêtre déjà en place pendant que l'animation
+    // n'a pas fini : un « rafraîchissement » visible. On les ajoute donc au
+    // verre une fois l'animation terminée.
+    readonly property int restoreHoldMs: 450
+    property var minimizedWindowIds: ({})
+    property var restoredWindowAt: ({})
+
+    function noteMinimizeStates() {
+        var now = Date.now();
+        var states = {};
+        var restored = false;
+        for (var row = 0; row < minimizeProbeModel.count; ++row) {
+            var index = minimizeProbeModel.makeModelIndex(row);
+            var ids = minimizeProbeModel.data(index,
+                TaskManager.AbstractTasksModel.WinIdList);
+            if (!ids || ids.length < 1) {
+                continue;
+            }
+            var key = String(ids[0]);
+            var minimized = Boolean(minimizeProbeModel.data(index,
+                TaskManager.AbstractTasksModel.IsMinimized));
+            states[key] = minimized;
+            if (minimizedWindowIds[key] === true && !minimized) {
+                restoredWindowAt[key] = now;
+                restored = true;
+            }
+        }
+        minimizedWindowIds = states;
+        for (var id in restoredWindowAt) {
+            if (now - restoredWindowAt[id] > restoreHoldMs * 4) {
+                delete restoredWindowAt[id];
+            }
+        }
+        if (restored) {
+            restoreHoldTimer.restart();
+        }
+    }
+
+    function windowJustRestored(key) {
+        var at = restoredWindowAt[key];
+        return at !== undefined && Date.now() - at < restoreHoldMs;
+    }
+
+    Timer {
+        id: restoreHoldTimer
+
+        interval: root.restoreHoldMs + 40
+        repeat: false
+        onTriggered: root.scheduleBackdropUpdate()
+    }
+
     function scheduleBackdropUpdate() {
         if (backdropUpdatePending) {
             return;
@@ -1816,6 +1871,8 @@ PlasmoidItem {
             return;
         }
 
+        noteMinimizeStates();
+
         var entries = [];
         var distinctStacking = {};
         var distinctCount = 0;
@@ -1827,6 +1884,9 @@ PlasmoidItem {
                 TaskManager.AbstractTasksModel.Geometry);
             if (!ids || ids.length < 1 || !rect
                     || rect.width < 2 || rect.height < 2) {
+                continue;
+            }
+            if (windowJustRestored(String(ids[0]))) {
                 continue;
             }
             if (Boolean(screenWindowsModel.data(index,
@@ -3728,6 +3788,22 @@ PlasmoidItem {
             root.scheduleScreenWindowStateUpdate();
             root.scheduleBackdropUpdate();
         }
+    }
+
+    // Même fenêtres que screenWindowsModel, mais en gardant les fenêtres
+    // réduites : sert uniquement à repérer le passage « réduite » → « restaurée »
+    // (voir noteMinimizeStates).
+    TaskManager.TasksModel {
+        id: minimizeProbeModel
+
+        groupMode: TaskManager.TasksModel.GroupDisabled
+        filterByCurrentVirtualDesktop: true
+        filterByActivity: true
+        activity: activityInfo.currentActivity
+        filterByScreen: true
+        screenGeometry: screenWindowsModel.screenGeometry
+        filterMinimized: false
+        filterHidden: true
     }
 
     Connections {
