@@ -1522,6 +1522,15 @@ PlasmoidItem {
         edgeRevealTimer.restart();
     }
 
+    // Maintient la fenêtre de bord affichée pendant l'animation de réduction ou
+    // de restauration qui suit la fin du masquage automatique.
+    Timer {
+        id: edgeHoldTimer
+
+        interval: 1200
+        repeat: false
+    }
+
     Timer {
         id: edgeRevealTimer
 
@@ -2126,7 +2135,7 @@ PlasmoidItem {
     // erst gemappt, kann die Veröffentlichung noch auf eine fehlende Fläche
     // treffen; ein zweiter Durchlauf kurz danach fängt das ab.
     function republishTaskGeometry() {
-        var repeaters = [baseRepeater, overlayRepeater, edgeGeometryRepeater];
+        var repeaters = [baseGeometryRepeater, edgeGeometryRepeater];
         for (var r = 0; r < repeaters.length; ++r) {
             var repeater = repeaters[r];
             if (!repeater) {
@@ -2137,8 +2146,8 @@ PlasmoidItem {
                 if (!item) {
                     continue;
                 }
-                if (item.scheduleGeometryPublish) {
-                    item.scheduleGeometryPublish();
+                if (item.publishBaseGeometry) {
+                    item.publishBaseGeometry();
                 } else if (item.publishEdgeGeometry) {
                     item.publishEdgeGeometry();
                 }
@@ -3433,6 +3442,8 @@ PlasmoidItem {
             scheduleDockHide();
         } else {
             revealedForMaximized = false;
+            // La fenêtre de bord reste affichée le temps de l'animation.
+            edgeHoldTimer.restart();
         }
     }
 
@@ -4136,11 +4147,13 @@ PlasmoidItem {
             ? root.windowsInfoForTask(index, childCount) : []
 
         function publishGeometry() {
+            // Plus de publication depuis les icônes elles-mêmes : elles
+            // glissent avec le Dock (et grossissent au survol), et KWin relit
+            // la position de l'icône à CHAQUE image de l'animation de
+            // réduction. La cible de la lampe magique fuyait donc pendant que
+            // le Dock se masquait ou se réaffichait. La géométrie vient des
+            // proxys fixes de baseGeometryRepeater et d'edgeGeometryRepeater.
             geometryPublishPending = false;
-            var owningWindow = taskDelegate.Window.window;
-            if (runningTask && owningWindow && owningWindow.visible) {
-                root.publishDelegateGeometry(index, taskDelegate, owningWindow);
-            }
         }
 
         function scheduleGeometryPublish() {
@@ -5637,6 +5650,59 @@ PlasmoidItem {
                 }
             }
         }
+
+        // Proxys invisibles qui publient à KWin l'emplacement de chaque icône
+        // pour l'animation de réduction. Ils sont HORS de l'élément qui glisse
+        // avec le Dock : leur position est toujours celle de l'icône quand le
+        // Dock est entièrement affiché, et ne change pas pendant que le Dock
+        // se masque ou se réaffiche.
+        Repeater {
+            id: baseGeometryRepeater
+
+            model: tasksModel
+
+            delegate: Item {
+                id: baseGeometryProxy
+
+                required property int index
+
+                readonly property real proxyCenter: root.baseCenterForIndex(
+                    root.taskDockStartIndex
+                        + root.visualIndexForModelIndex(index))
+
+                // Invisible, mais pas `visible: false` : la géométrie d'un
+                // item doit rester résolvable dans le graphe de scène.
+                opacity: 0
+                width: root.baseIconSize
+                height: root.baseIconSize
+                x: root.isVertical ? root.crossMargin
+                    : proxyCenter - width / 2
+                y: root.isVertical ? proxyCenter - height / 2
+                    : root.crossMargin
+
+                function publishBaseGeometry() {
+                    if (!baseWindow.visible) {
+                        return;
+                    }
+                    root.publishDelegateGeometry(index, baseGeometryProxy,
+                        baseWindow);
+                }
+
+                onXChanged: Qt.callLater(publishBaseGeometry)
+                onYChanged: Qt.callLater(publishBaseGeometry)
+                onWidthChanged: Qt.callLater(publishBaseGeometry)
+                onHeightChanged: Qt.callLater(publishBaseGeometry)
+                Component.onCompleted: Qt.callLater(publishBaseGeometry)
+
+                Connections {
+                    target: baseWindow
+
+                    function onVisibleChanged() {
+                        Qt.callLater(baseGeometryProxy.publishBaseGeometry);
+                    }
+                }
+            }
+        }
     }
 
     // --- Spotlight, assistant IA et Siri IA ---------------------------------------
@@ -5799,9 +5865,14 @@ PlasmoidItem {
         height: root.isVertical ? root.baseWindowMainLength : gapThickness
         flags: Qt.WindowDoesNotAcceptFocus | Qt.FramelessWindowHint
         color: "transparent"
-        visible: root.dockAvailable && root.autoHideRequired
-            && !root.fullscreenWindowPresent
-            && (!root.dockWindowVisible || root.panelEdgeMargin > 0.5)
+        // Reste affichée un moment après la fin du masquage automatique : le
+        // Dock se réaffiche (et ses fenêtres se mappent) pendant l'animation de
+        // réduction d'une fenêtre maximisée, et cette fenêtre-ci garde alors
+        // une cible valide pour la lampe magique.
+        visible: root.dockAvailable && !root.fullscreenWindowPresent
+            && ((root.autoHideRequired
+                    && (!root.dockWindowVisible || root.panelEdgeMargin > 0.5))
+                || edgeHoldTimer.running)
 
         LayerShell.Window.scope: "macosdock-edge"
         LayerShell.Window.anchors: {
@@ -5875,8 +5946,7 @@ PlasmoidItem {
                     // KWin (le rectangle est seulement décalé de la position de
                     // la surface).
                     readonly property real proxyCrossPos: {
-                        var iconStart = root.baseIconCrossCenter()
-                            - root.baseIconSize / 2;
+                        var iconStart = root.crossMargin;
                         if (root.dockLocation === PlasmaCore.Types.TopEdge
                                 || root.dockLocation
                                     === PlasmaCore.Types.LeftEdge) {
@@ -5899,9 +5969,12 @@ PlasmoidItem {
                     y: root.isVertical ? proxyCenter - height / 2 : proxyCrossPos
 
                     function publishEdgeGeometry() {
-                        // Quand le Dock est affiché, c'est lui qui publie la
-                        // géométrie des icônes.
-                        if (!edgeWindow.visible || root.dockWindowVisible) {
+                        // Publié tant que la fenêtre de bord est affichée, même
+                        // quand le Dock l'est aussi : les deux surfaces donnent
+                        // le même rectangle, et KWin garde ainsi une cible
+                        // valide quand l'une des deux disparaît pendant
+                        // l'animation.
+                        if (!edgeWindow.visible) {
                             return;
                         }
                         root.publishDelegateGeometry(index, edgeGeometryProxy,

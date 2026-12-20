@@ -49,6 +49,12 @@ KCM.SimpleKCM {
     }
     onFormAreaWidthChanged: updateFormWide()
 
+    // Longueur des curseurs : elle suit la largeur de la fenêtre (de 12 unités
+    // à 60 unités), en laissant la place aux libellés et à la valeur affichée.
+    readonly property real sliderWidth: Math.max(Kirigami.Units.gridUnit * 12,
+        Math.min(Kirigami.Units.gridUnit * 60,
+            formAreaWidth - Kirigami.Units.gridUnit * 26))
+
     // Largeur d'un onglet : la largeur de la barre, répartie au prorata du
     // texte de chaque onglet.
     readonly property real tabsImplicitTotal: tabButton0.implicitWidth
@@ -899,6 +905,7 @@ KCM.SimpleKCM {
                     QQC2.Slider {
                         id: iconSizeSlider
                         Layout.fillWidth: true
+                        Layout.preferredWidth: configPage.sliderWidth
                         from: 24
                         to: 96
                         stepSize: 2
@@ -921,6 +928,7 @@ KCM.SimpleKCM {
                     QQC2.Slider {
                         id: iconSpacingSlider
                         Layout.fillWidth: true
+                        Layout.preferredWidth: configPage.sliderWidth
                         from: 0
                         to: 32
                         stepSize: 1
@@ -951,6 +959,7 @@ KCM.SimpleKCM {
                     QQC2.Slider {
                         id: dockMarginSlider
                         Layout.fillWidth: true
+                        Layout.preferredWidth: configPage.sliderWidth
                         from: 4
                         to: 40
                         stepSize: 1
@@ -973,6 +982,7 @@ KCM.SimpleKCM {
                     QQC2.Slider {
                         id: dockCrossMarginSlider
                         Layout.fillWidth: true
+                        Layout.preferredWidth: configPage.sliderWidth
                         from: 0
                         to: 20
                         stepSize: 1
@@ -995,6 +1005,7 @@ KCM.SimpleKCM {
                     QQC2.Slider {
                         id: screenEdgeMarginSlider
                         Layout.fillWidth: true
+                        Layout.preferredWidth: configPage.sliderWidth
                         from: 0
                         to: 32
                         stepSize: 1
@@ -1017,6 +1028,7 @@ KCM.SimpleKCM {
                     QQC2.Slider {
                         id: backgroundOpacitySlider
                         Layout.fillWidth: true
+                        Layout.preferredWidth: configPage.sliderWidth
                         from: 0.15
                         to: 1.0
                         stepSize: 0.05
@@ -1055,6 +1067,7 @@ KCM.SimpleKCM {
                     QQC2.Slider {
                         id: cornerRadiusSlider
                         Layout.fillWidth: true
+                        Layout.preferredWidth: configPage.sliderWidth
                         from: 0
                         to: 48
                         stepSize: 1
@@ -1077,6 +1090,7 @@ KCM.SimpleKCM {
                     QQC2.Slider {
                         id: borderStrengthSlider
                         Layout.fillWidth: true
+                        Layout.preferredWidth: configPage.sliderWidth
                         from: 0
                         to: 1
                         stepSize: 0.02
@@ -1111,6 +1125,7 @@ KCM.SimpleKCM {
                     QQC2.Slider {
                         id: borderWidthSlider
                         Layout.fillWidth: true
+                        Layout.preferredWidth: configPage.sliderWidth
                         from: 0.5
                         to: 4
                         stepSize: 0.5
@@ -1133,6 +1148,7 @@ KCM.SimpleKCM {
                     QQC2.Slider {
                         id: borderLightSlider
                         Layout.fillWidth: true
+                        Layout.preferredWidth: configPage.sliderWidth
                         from: 0
                         to: 2
                         stepSize: 0.05
@@ -1170,6 +1186,7 @@ KCM.SimpleKCM {
                     QQC2.Slider {
                         id: wallpaperBlurSlider
                         Layout.fillWidth: true
+                        Layout.preferredWidth: configPage.sliderWidth
                         from: 0
                         to: 1
                         stepSize: 0.02
@@ -1260,6 +1277,7 @@ KCM.SimpleKCM {
                     QQC2.Slider {
                         id: highlightStrengthSlider
                         Layout.fillWidth: true
+                        Layout.preferredWidth: configPage.sliderWidth
                         from: 0
                         to: 2
                         stepSize: 0.05
@@ -1367,6 +1385,7 @@ KCM.SimpleKCM {
                     QQC2.Slider {
                         id: glassThicknessSlider
                         Layout.fillWidth: true
+                        Layout.preferredWidth: configPage.sliderWidth
                         from: 4
                         to: 60
                         stepSize: 1
@@ -1390,6 +1409,7 @@ KCM.SimpleKCM {
                     QQC2.Slider {
                         id: glassStrengthSlider
                         Layout.fillWidth: true
+                        Layout.preferredWidth: configPage.sliderWidth
                         from: 0
                         to: 2
                         stepSize: 0.05
@@ -1413,6 +1433,7 @@ KCM.SimpleKCM {
                     QQC2.Slider {
                         id: glassProfileSlider
                         Layout.fillWidth: true
+                        Layout.preferredWidth: configPage.sliderWidth
                         from: 0.5
                         to: 3
                         stepSize: 0.1
@@ -1436,6 +1457,7 @@ KCM.SimpleKCM {
                     QQC2.Slider {
                         id: glassDispersionSlider
                         Layout.fillWidth: true
+                        Layout.preferredWidth: configPage.sliderWidth
                         from: 0
                         to: 1
                         stepSize: 0.05
@@ -1473,6 +1495,7 @@ KCM.SimpleKCM {
                     QQC2.Slider {
                         id: maxScaleSlider
                         Layout.fillWidth: true
+                        Layout.preferredWidth: configPage.sliderWidth
                         from: 1.0
                         to: 2.0
                         stepSize: 0.05
@@ -1495,6 +1518,7 @@ KCM.SimpleKCM {
                     QQC2.Slider {
                         id: zoomRadiusSlider
                         Layout.fillWidth: true
+                        Layout.preferredWidth: configPage.sliderWidth
                         from: 30
                         to: 200
                         stepSize: 5
@@ -1516,6 +1540,7 @@ KCM.SimpleKCM {
 
                     Kirigami.FormData.label: i18n("Launch animation:")
                     Layout.fillWidth: true
+                    Layout.maximumWidth: Kirigami.Units.gridUnit * 20
                     model: [i18n("None"), i18n("Bounce")]
                 }
 
@@ -1534,6 +1559,7 @@ KCM.SimpleKCM {
                     QQC2.Slider {
                         id: magnificationSpringSlider
                         Layout.fillWidth: true
+                        Layout.preferredWidth: configPage.sliderWidth
                         from: 20.0
                         to: 60.0
                         stepSize: 1.0
@@ -1556,6 +1582,7 @@ KCM.SimpleKCM {
                     QQC2.Slider {
                         id: magnificationDampingSlider
                         Layout.fillWidth: true
+                        Layout.preferredWidth: configPage.sliderWidth
                         from: 0.2
                         to: 1.0
                         stepSize: 0.05
@@ -1578,6 +1605,7 @@ KCM.SimpleKCM {
                     QQC2.Slider {
                         id: clickBounceHeightSlider
                         Layout.fillWidth: true
+                        Layout.preferredWidth: configPage.sliderWidth
                         from: 0
                         to: 16
                         stepSize: 1
@@ -1600,6 +1628,7 @@ KCM.SimpleKCM {
                     QQC2.Slider {
                         id: launchBounceHeightSlider
                         Layout.fillWidth: true
+                        Layout.preferredWidth: configPage.sliderWidth
                         from: 0
                         to: 24
                         stepSize: 1
@@ -1622,6 +1651,7 @@ KCM.SimpleKCM {
                     QQC2.Slider {
                         id: dockRevealDurationSlider
                         Layout.fillWidth: true
+                        Layout.preferredWidth: configPage.sliderWidth
                         from: 60
                         to: 400
                         stepSize: 10
@@ -1644,6 +1674,7 @@ KCM.SimpleKCM {
                     QQC2.Slider {
                         id: dockHideDurationSlider
                         Layout.fillWidth: true
+                        Layout.preferredWidth: configPage.sliderWidth
                         from: 60
                         to: 400
                         stepSize: 10
@@ -1666,6 +1697,7 @@ KCM.SimpleKCM {
                     QQC2.Slider {
                         id: appGroupPopupDurationSlider
                         Layout.fillWidth: true
+                        Layout.preferredWidth: configPage.sliderWidth
                         from: 60
                         to: 400
                         stepSize: 10
@@ -1689,6 +1721,7 @@ KCM.SimpleKCM {
                     QQC2.Slider {
                         id: appGroupPopupOvershootSlider
                         Layout.fillWidth: true
+                        Layout.preferredWidth: configPage.sliderWidth
                         from: 0.0
                         to: 3.0
                         stepSize: 0.05
@@ -1711,6 +1744,7 @@ KCM.SimpleKCM {
                     QQC2.Slider {
                         id: folderHoverScaleSlider
                         Layout.fillWidth: true
+                        Layout.preferredWidth: configPage.sliderWidth
                         from: 1.0
                         to: 1.2
                         stepSize: 0.01
@@ -1947,6 +1981,7 @@ KCM.SimpleKCM {
 
                     Kirigami.FormData.label: i18n("App group layout:")
                     Layout.fillWidth: true
+                    Layout.maximumWidth: Kirigami.Units.gridUnit * 20
                     model: [i18n("List View"), i18n("Grid View")]
                 }
 
@@ -1955,6 +1990,7 @@ KCM.SimpleKCM {
 
                     Kirigami.FormData.label: i18n("Power button position:")
                     Layout.fillWidth: true
+                    Layout.maximumWidth: Kirigami.Units.gridUnit * 20
                     enabled: showPowerButtonCheckBox.checked
                     model: [i18n("Left"), i18n("Right")]
                 }
@@ -1964,6 +2000,7 @@ KCM.SimpleKCM {
 
                     Kirigami.FormData.label: i18n("Desktop switcher position:")
                     Layout.fillWidth: true
+                    Layout.maximumWidth: Kirigami.Units.gridUnit * 20
                     enabled: showDesktopSwitcherCheckBox.checked
                     model: [i18n("Left"), i18n("Right")]
                 }
@@ -1973,6 +2010,7 @@ KCM.SimpleKCM {
 
                     Kirigami.FormData.label: i18n("Desktop labels:")
                     Layout.fillWidth: true
+                    Layout.maximumWidth: Kirigami.Units.gridUnit * 20
                     enabled: showDesktopSwitcherCheckBox.checked
                     model: [i18n("Numbers"), i18n("Desktop names")]
                 }
@@ -2117,6 +2155,7 @@ KCM.SimpleKCM {
                         id: maximizedRevealDelaySlider
 
                         Layout.fillWidth: true
+                        Layout.preferredWidth: configPage.sliderWidth
                         from: 0
                         to: 2000
                         stepSize: 50
@@ -2250,6 +2289,7 @@ KCM.SimpleKCM {
                     QQC2.Slider {
                         id: spotlightGlassDarkenSlider
                         Layout.fillWidth: true
+                        Layout.preferredWidth: configPage.sliderWidth
                         from: 0
                         to: 1
                         stepSize: 0.01
@@ -2272,6 +2312,7 @@ KCM.SimpleKCM {
                     QQC2.Slider {
                         id: spotlightGlassTintSlider
                         Layout.fillWidth: true
+                        Layout.preferredWidth: configPage.sliderWidth
                         from: 0
                         to: 1
                         stepSize: 0.01
@@ -2307,6 +2348,7 @@ KCM.SimpleKCM {
                     QQC2.Slider {
                         id: spotlightMenuBlurSlider
                         Layout.fillWidth: true
+                        Layout.preferredWidth: configPage.sliderWidth
                         from: 0
                         to: 64
                         stepSize: 1
@@ -2329,6 +2371,7 @@ KCM.SimpleKCM {
                     QQC2.Slider {
                         id: spotlightMenuThicknessSlider
                         Layout.fillWidth: true
+                        Layout.preferredWidth: configPage.sliderWidth
                         from: 1
                         to: 80
                         stepSize: 1
@@ -2351,6 +2394,7 @@ KCM.SimpleKCM {
                     QQC2.Slider {
                         id: spotlightMenuRefractionSlider
                         Layout.fillWidth: true
+                        Layout.preferredWidth: configPage.sliderWidth
                         from: 0
                         to: 300
                         stepSize: 5
@@ -2373,6 +2417,7 @@ KCM.SimpleKCM {
                     QQC2.Slider {
                         id: spotlightMenuIorSlider
                         Layout.fillWidth: true
+                        Layout.preferredWidth: configPage.sliderWidth
                         from: 1
                         to: 4
                         stepSize: 0.05
@@ -2395,6 +2440,7 @@ KCM.SimpleKCM {
                     QQC2.Slider {
                         id: spotlightMenuChromaSlider
                         Layout.fillWidth: true
+                        Layout.preferredWidth: configPage.sliderWidth
                         from: 0
                         to: 1
                         stepSize: 0.05
@@ -2417,6 +2463,7 @@ KCM.SimpleKCM {
                     QQC2.Slider {
                         id: spotlightMenuSpecSlider
                         Layout.fillWidth: true
+                        Layout.preferredWidth: configPage.sliderWidth
                         from: 0
                         to: 1
                         stepSize: 0.05
@@ -2439,6 +2486,7 @@ KCM.SimpleKCM {
                     QQC2.Slider {
                         id: spotlightMenuSpeedSlider
                         Layout.fillWidth: true
+                        Layout.preferredWidth: configPage.sliderWidth
                         from: 0.25
                         to: 3
                         stepSize: 0.05
@@ -2489,6 +2537,7 @@ KCM.SimpleKCM {
                     QQC2.Slider {
                         id: menuCornerRadiusSlider
                         Layout.fillWidth: true
+                        Layout.preferredWidth: configPage.sliderWidth
                         from: 4
                         to: 40
                         stepSize: 1
@@ -2519,6 +2568,7 @@ KCM.SimpleKCM {
                     QQC2.Slider {
                         id: menuItemCornerRadiusSlider
                         Layout.fillWidth: true
+                        Layout.preferredWidth: configPage.sliderWidth
                         from: 0
                         to: 20
                         stepSize: 1
@@ -2565,6 +2615,7 @@ KCM.SimpleKCM {
                     QQC2.Slider {
                         id: spotlightBorderStrengthSlider
                         Layout.fillWidth: true
+                        Layout.preferredWidth: configPage.sliderWidth
                         from: 0
                         to: 1
                         stepSize: 0.05
@@ -2587,6 +2638,7 @@ KCM.SimpleKCM {
                     QQC2.Slider {
                         id: spotlightBorderWidthSlider
                         Layout.fillWidth: true
+                        Layout.preferredWidth: configPage.sliderWidth
                         from: 0.5
                         to: 4
                         stepSize: 0.5
@@ -2630,6 +2682,7 @@ KCM.SimpleKCM {
 
                     Kirigami.FormData.label: i18n("Mode:")
                     Layout.fillWidth: true
+                    Layout.maximumWidth: Kirigami.Units.gridUnit * 20
                     model: [i18n("Dark"), i18n("Light")]
                 }
 
@@ -2666,6 +2719,7 @@ KCM.SimpleKCM {
 
                     Kirigami.FormData.label: i18n("Default assistant:")
                     Layout.fillWidth: true
+                    Layout.maximumWidth: Kirigami.Units.gridUnit * 20
                     model: [i18n("Gemini"), i18n("GLM (OpenCode)"), i18n("Custom AI"), i18n("Groq")]
                 }
 
@@ -2829,6 +2883,7 @@ KCM.SimpleKCM {
 
                     Kirigami.FormData.label: i18n("Access:")
                     Layout.fillWidth: true
+                    Layout.maximumWidth: Kirigami.Units.gridUnit * 20
                     model: [i18n("OpenCode command (free models)"), i18n("API key")]
                 }
 
