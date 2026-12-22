@@ -1,5 +1,6 @@
 #include "glasspane.h"
 
+#include <QCoreApplication>
 #include <QDebug>
 #include <QFileInfo>
 #include <QImageReader>
@@ -264,6 +265,27 @@ GlassPane::GlassPane(QQuickItem *parent)
     connect(&m_watcher, &QFutureWatcher<QImage>::finished, this, &GlassPane::jobFinished);
 }
 
+GlassPane::~GlassPane()
+{
+    retireGrab();
+}
+
+// Abandonne une relecture de la scène encore en cours. Elle ne doit PAS être
+// détruite tout de suite : Qt relie la fin du dessin à cet objet en connexion
+// directe, le fil de rendu peut donc être en train d'écrire dedans. La détruire
+// à ce moment abîme la mémoire de plasmashell, qui plante plus tard, ailleurs.
+// On la détache du verre et on la garde en vie encore quelques secondes.
+void GlassPane::retireGrab()
+{
+    if (!m_grab) {
+        return;
+    }
+    const QSharedPointer<QQuickItemGrabResult> grab = m_grab;
+    m_grab.reset();
+    disconnect(grab.data(), nullptr, this, nullptr);
+    QTimer::singleShot(5000, QCoreApplication::instance(), [grab]() {});
+}
+
 bool GlassPane::ready() const
 {
     return m_ready;
@@ -289,7 +311,7 @@ void GlassPane::setScene(QQuickItem *scene)
         return;
     }
     m_scene = scene;
-    m_grab.reset();
+    retireGrab();
     Q_EMIT sceneChanged();
 }
 
@@ -310,7 +332,7 @@ void GlassPane::setLive(bool live)
         m_liveTimer.start();
     } else {
         m_liveTimer.stop();
-        m_grab.reset();
+        retireGrab();
         if (!m_snapshot.isNull()) {
             // Plus de fenêtre derrière le Dock : le fond d'écran seul.
             m_snapshot = QImage();
@@ -611,7 +633,7 @@ void GlassPane::pollScene()
         // La relecture précédente n'est jamais arrivée (fenêtre masquée, par
         // exemple) : on repart de zéro.
         if (QDateTime::currentMSecsSinceEpoch() - m_grabStarted > 1500) {
-            m_grab.reset();
+            retireGrab();
         }
         return;
     }

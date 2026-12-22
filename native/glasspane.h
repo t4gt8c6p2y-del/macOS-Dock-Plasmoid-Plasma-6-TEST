@@ -40,6 +40,7 @@ class GlassPane : public QQuickPaintedItem
 
 public:
     explicit GlassPane(QQuickItem *parent = nullptr);
+    ~GlassPane() override;
 
     void paint(QPainter *painter) override;
 
@@ -85,6 +86,7 @@ private:
     void jobFinished();
     void pollScene();
     void sceneGrabbed();
+    void retireGrab();
     void setReady(bool ready);
 
     QTimer m_timer;

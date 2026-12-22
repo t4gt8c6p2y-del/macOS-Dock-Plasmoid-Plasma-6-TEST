@@ -165,6 +165,20 @@ Item {
         + (refraction && !liquid
             ? Math.ceil(thickness * lensStrength * 1.6) : 0)))
 
+    // La zone calculée (le Dock plus sa marge) a une taille arrondie au palier
+    // supérieur. Sinon, pendant l'agrandissement des icônes, le Dock change de
+    // largeur à chaque image et toutes les textures intermédiaires du verre
+    // sont détruites puis recréées dans le pilote graphique à chaque fois.
+    // La marge reste la même des deux côtés (les shaders supposent le verre au
+    // centre de la zone), en pixels entiers pour que l'image reste nette.
+    readonly property int sizeStep: 64
+    readonly property real regionW:
+        Math.ceil((width + 2 * pad) / sizeStep) * sizeStep
+    readonly property real regionH:
+        Math.ceil((height + 2 * pad) / sizeStep) * sizeStep
+    readonly property real padX: Math.round((regionW - width) / 2)
+    readonly property real padY: Math.round((regionH - height) / 2)
+
     function fileUrl(path) {
         var text = String(path || "");
         if (text.length > 0 && text.indexOf("://") < 0
@@ -182,10 +196,10 @@ Item {
     Item {
         id: sceneContent
 
-        x: -gpu.pad - 100000
-        y: -gpu.pad
-        width: gpu.width + 2 * gpu.pad
-        height: gpu.height + 2 * gpu.pad
+        x: -gpu.padX - 100000
+        y: -gpu.padY
+        width: gpu.regionW
+        height: gpu.regionH
         // MultiEffect exige une source « en couche » (layer).
         layer.enabled: true
         layer.smooth: true
@@ -193,8 +207,8 @@ Item {
         Image {
             id: wallpaper
 
-            x: gpu.pad - gpu.originX
-            y: gpu.pad - gpu.originY
+            x: gpu.padX - gpu.originX
+            y: gpu.padY - gpu.originY
             width: gpu.wallpaperInfo.width
             height: gpu.wallpaperInfo.height
             source: gpu.fileUrl(gpu.wallpaperInfo.source)
@@ -219,10 +233,10 @@ Item {
                     return gpu.windows;
                 });
                 item.regionX = Qt.binding(function() {
-                    return gpu.originX - gpu.pad;
+                    return gpu.originX - gpu.padX;
                 });
                 item.regionY = Qt.binding(function() {
-                    return gpu.originY - gpu.pad;
+                    return gpu.originY - gpu.padY;
                 });
                 item.running = Qt.binding(function() {
                     return gpu.windowShown;
@@ -243,16 +257,18 @@ Item {
     Item {
         id: maskItem
 
-        x: -gpu.pad
-        y: -gpu.pad
+        x: -gpu.padX
+        y: -gpu.padY
         width: sceneContent.width
         height: sceneContent.height
         layer.enabled: true
         visible: false
 
         Rectangle {
-            anchors.fill: parent
-            anchors.margins: gpu.pad
+            x: gpu.padX
+            y: gpu.padY
+            width: gpu.width
+            height: gpu.height
             radius: gpu.cornerRadius
             color: "black"
         }
@@ -264,8 +280,8 @@ Item {
     MultiEffect {
         id: blurred
 
-        x: -gpu.pad
-        y: -gpu.pad
+        x: -gpu.padX
+        y: -gpu.padY
         width: sceneContent.width
         height: sceneContent.height
         source: sceneContent
@@ -285,8 +301,8 @@ Item {
     MultiEffect {
         id: blurredTwice
 
-        x: -gpu.pad
-        y: -gpu.pad
+        x: -gpu.padX
+        y: -gpu.padY
         width: sceneContent.width
         height: sceneContent.height
         source: blurred
@@ -305,8 +321,8 @@ Item {
         active: gpu.liquid
 
         sourceComponent: ShaderEffect {
-            x: -gpu.pad
-            y: -gpu.pad
+            x: -gpu.padX
+            y: -gpu.padY
             width: sceneContent.width
             height: sceneContent.height
 
@@ -375,7 +391,7 @@ Item {
                 dark: true
                 src: slabScene
                 srcSize: Qt.size(sceneContent.width, sceneContent.height)
-                origin: Qt.point(gpu.pad, gpu.pad)
+                origin: Qt.point(gpu.padX, gpu.padY)
                 cornerR: gpu.cornerRadius
                 thickness: 18
                 strengthMul: 1.1
@@ -415,8 +431,8 @@ Item {
         active: gpu.refraction && !gpu.liquid && !gpu.slab
 
         sourceComponent: ShaderEffect {
-            x: -gpu.pad
-            y: -gpu.pad
+            x: -gpu.padX
+            y: -gpu.padY
             width: sceneContent.width
             height: sceneContent.height
 

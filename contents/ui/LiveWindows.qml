@@ -25,11 +25,21 @@ Item {
     // Coin supérieur gauche de la zone lue (coordonnées écran).
     property real regionX: 0
     property real regionY: 0
-    // Faux : aucun flux n'est ouvert (fenêtre du Dock masquée).
-    property bool running: true
+    // Vrai quand la surface qui porte le verre est affichée. Faux au départ :
+    // aucun flux n'est ouvert avant que la zone lue soit connue (les valeurs
+    // sont branchées une par une, « running » en dernier).
+    property bool running: false
     // Une fenêtre commence à être capturée un peu avant d'atteindre la zone,
     // pour que son image soit déjà là quand elle passe sous le Dock.
     property real prefetchMargin: 240
+    // Délai avant de fermer une capture devenue inutile (Dock qui n'est plus
+    // survolé, fenêtre qui s'éloigne...). Ouvrir et fermer sans cesse des flux
+    // PipeWire est ce qui expose le plus aux plantages de plasmashell : tant
+    // que le délai court, le même flux est réutilisé.
+    property int releaseDelayMs: 10000
+    // Retrait d'un pixel pendant un instant au réaffichage (voir
+    // onRunningChanged).
+    property int redrawNudge: 0
 
     // Nombre de fenêtres qui touchent réellement la zone.
     property int touchingCount: 0
@@ -174,6 +184,14 @@ Item {
     onRunningChanged: {
         if (!running) {
             evaluated = false;
+        } else {
+            // Une capture gardée ouverte a pu recevoir des images pendant que
+            // la fenêtre du Dock était masquée, sans les dessiner : changer la
+            // taille des vignettes les fait redessiner avec la dernière.
+            redrawNudge = 1;
+            Qt.callLater(function() {
+                scene.redrawNudge = 0;
+            });
         }
         Qt.callLater(recountPending);
     }
@@ -213,6 +231,33 @@ Item {
                 && !(thumbnailLoader.item && thumbnailLoader.item.hasThumbnail)
             onPendingChanged: Qt.callLater(scene.recountPending)
 
+            // Vrai quand cette capture sert maintenant.
+            readonly property bool wanted: scene.running
+                && slot.windowId !== undefined
+                && scene.intersects(slot.wx, slot.wy, slot.ww, slot.wh,
+                    scene.prefetchMargin)
+            // Vrai tant que le flux doit rester ouvert : dès qu'il est voulu,
+            // puis encore releaseDelayMs après. Une fenêtre fermée ou réduite
+            // quitte la liste : sa capture s'arrête alors tout de suite.
+            property bool held: false
+            function updateHold() {
+                if (wanted) {
+                    releaseTimer.stop();
+                    held = true;
+                } else if (held) {
+                    releaseTimer.restart();
+                }
+            }
+            onWantedChanged: updateHold()
+            Component.onCompleted: updateHold()
+
+            Timer {
+                id: releaseTimer
+
+                interval: scene.releaseDelayMs
+                onTriggered: slot.held = false
+            }
+
             x: slot.wx - scene.regionX
             y: slot.wy - scene.regionY
             width: slot.ww
@@ -223,9 +268,10 @@ Item {
                 id: thumbnailLoader
 
                 anchors.fill: parent
-                active: scene.running && slot.windowId !== undefined
-                    && scene.intersects(slot.wx, slot.wy, slot.ww, slot.wh,
-                        scene.prefetchMargin)
+                // Pas de retouche tant qu'aucune image récente n'est arrivée.
+                anchors.rightMargin: thumbnailLoader.item
+                    && thumbnailLoader.item.hasThumbnail ? scene.redrawNudge : 0
+                active: slot.held && slot.windowId !== undefined
                 sourceComponent: PipeWireThumbnail {
                     windowId: slot.windowId
                 }

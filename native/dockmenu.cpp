@@ -803,7 +803,9 @@ DockMenu::~DockMenu()
     if (m_menu) {
         m_menu->disconnect(this);
         m_menu->hide();
-        delete m_menu;
+        // Pas de « delete » immédiat : le Dock peut disparaître pendant que le
+        // menu traite encore le clic qui en est la cause.
+        m_menu->deleteLater();
     }
 }
 
@@ -936,7 +938,7 @@ bool DockMenu::popup(QWindow *parentWindow, qreal x, qreal y,
     // Trace dans le journal (journalctl --user -b | grep "macOS Dock") : permet de
     // vérifier que cette version du module natif est bien celle qui tourne.
     qInfo().noquote() << "macOS Dock: native menu, animated from button =" << m_animated
-                      << "(module 76)";
+                      << "(module 86)";
     if (m_animated && m_cornerRadius <= 0) {
         // Même fond que les menus de KDE (verre + flou de KWin). Sans réglage du
         // rayon : 20 px ; avec le réglage, tous les menus ont le même rayon.
