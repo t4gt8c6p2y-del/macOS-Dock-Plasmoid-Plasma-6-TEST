@@ -609,6 +609,11 @@ PlasmoidItem {
     // la fin du mouvement, au lieu de disparaître d'un coup (voir
     // closeOverlayAnimated).
     property bool overlayCollapsing: false
+    // Passage de relais à la fin du repli : le fond au repos revient d'abord,
+    // la fenêtre agrandie reste encore un instant par-dessus, puis disparaît.
+    // Tout faire d'un coup pouvait laisser une image sans fond : le Dock
+    // s'assombrissait puis redevenait clair.
+    property bool overlayReleasing: false
     // Durée du retour : le ressort de relâchement (DockItem.releaseResponse)
     // met environ 11 / omega secondes à se poser, plus une petite marge.
     readonly property int overlayCollapseDuration:
@@ -1501,6 +1506,8 @@ PlasmoidItem {
     onOverlayOpenChanged: {
         if (overlayOpen) {
             overlayCollapseTimer.stop();
+            overlayReleaseTimer.stop();
+            overlayReleasing = false;
             overlayCollapsing = false;
         }
     }
@@ -3407,7 +3414,26 @@ PlasmoidItem {
 
         interval: root.overlayCollapseDuration
         repeat: false
-        onTriggered: root.overlayCollapsing = false
+        onTriggered: {
+            // Une icône rebondit encore : la fenêtre agrandie reste.
+            if (root.startupBounceCount > 0) {
+                root.overlayCollapsing = false;
+                return;
+            }
+            root.overlayReleasing = true;
+            overlayReleaseTimer.restart();
+        }
+    }
+
+    Timer {
+        id: overlayReleaseTimer
+
+        interval: 80
+        repeat: false
+        onTriggered: {
+            root.overlayCollapsing = false;
+            root.overlayReleasing = false;
+        }
     }
 
     Timer {
@@ -5386,11 +5412,12 @@ PlasmoidItem {
                 glassRim: root.glassRim
                 // Effacé (mais toujours dessiné) dès que le fond de la fenêtre
                 // agrandie est prêt à le remplacer.
-                externalOpacity: root.overlayVisible
+                externalOpacity: root.overlayVisible && !root.overlayReleasing
                     && overlayBackgroundSurface.glassHandoffReady ? 0.01 : 1.0
                 // En attendant, la fenêtre agrandie dessine déjà la teinte et
                 // la bordure ; ce fond-ci ne montre plus que son verre.
                 coveredByOverlay: root.overlayCovering
+                    && !root.overlayReleasing
                 wallpaperInfo: root.wallpaperInfo
                 colorSampler: wallpaperLocator
                 backdropOrigin: Qt.point(
@@ -5413,7 +5440,8 @@ PlasmoidItem {
                 id: baseContentLayer
 
                 anchors.fill: parent
-                opacity: root.overlayVisible ? 0.0 : 1.0
+                opacity: root.overlayVisible && !root.overlayReleasing
+                    ? 0.0 : 1.0
 
                 FolderDropTarget {
                     anchors.fill: parent
