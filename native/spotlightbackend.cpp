@@ -2,7 +2,6 @@
 
 #include <QBuffer>
 #include <QCollator>
-#include <QCoreApplication>
 #include <QDateTime>
 #include <QDBusConnection>
 #include <QDBusConnectionInterface>
@@ -818,11 +817,8 @@ void SpotlightBackend::prepareFileIndex(int maxAgeSeconds)
     const QString home = QDir::homePath();
     auto future = QtConcurrent::run([self, home]() {
         const std::shared_ptr<const FileIndexData> built = buildFileIndex(home);
-        // Le résultat est remis au fil de l'interface par l'application, qui
-        // existe toujours : « self » peut être détruit pendant que ce fil
-        // travaille, on ne le lit donc qu'une fois revenu dans l'interface.
         QMetaObject::invokeMethod(
-            QCoreApplication::instance(),
+            self.data(),
             [self, built]() {
                 if (!self) {
                     return;
@@ -879,7 +875,7 @@ void SpotlightBackend::searchFiles(const QString &query)
             return;
         }
         QMetaObject::invokeMethod(
-            QCoreApplication::instance(),
+            self.data(),
             [self, counter, generation, shown, results]() {
                 if (self && counter->load() == generation) {
                     Q_EMIT self->filesFound(shown, results);
