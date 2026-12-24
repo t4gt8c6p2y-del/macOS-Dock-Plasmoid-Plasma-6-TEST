@@ -271,3 +271,9 @@ int WindowActions::closeForeignPopups()
     }
     return closed;
 }
+
+qreal WindowActions::devicePixelRatio(QObject *window) const
+{
+    const auto *target = qobject_cast<QWindow *>(window);
+    return target ? target->devicePixelRatio() : 1.0;
+}

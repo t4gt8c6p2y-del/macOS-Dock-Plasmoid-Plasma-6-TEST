@@ -49,6 +49,12 @@ public:
      */
     Q_INVOKABLE int closeForeignPopups();
 
+    /**
+     * Device pixel ratio actually used by a window (1, 1.25, 1.5…), including
+     * fractional scaling. Returns 1 when the object is not a window.
+     */
+    Q_INVOKABLE qreal devicePixelRatio(QObject *window) const;
+
 Q_SIGNALS:
     void interactiveForceQuitAvailableChanged();
     void virtualDesktopCreationFinished(bool succeeded);

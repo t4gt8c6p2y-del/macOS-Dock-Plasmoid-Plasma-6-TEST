@@ -529,14 +529,24 @@ PlasmoidItem {
     readonly property real overlayCrossLength:
         maximumIconSize + indicatorSpace + 2 * crossMargin
             + 2 * windowPadding
+    // KWin centre les deux fenêtres du Dock (au repos et agrandie) sur l'écran.
+    // Pour que leurs fonds se superposent au pixel près, la longueur de la
+    // fenêtre au repos est entière et la fenêtre agrandie la dépasse du même
+    // nombre entier de chaque côté. Ce nombre est un multiple de 4 : il reste
+    // entier en pixels physiques avec une échelle de 125 %, 150 % ou 175 %.
+    readonly property real baseMainLength: Math.round(baseSurfaceMainLength)
+    readonly property real overlaySideRoom: 4 * Math.ceil(Math.max(0,
+        maximumOverlayMainLength + 2 * windowPadding - baseMainLength) / 8)
+    readonly property real overlayMainLength:
+        baseMainLength + 2 * overlaySideRoom
     readonly property real overlayWindowWidth: isVertical
-        ? overlayCrossLength : maximumOverlayMainLength + 2 * windowPadding
+        ? overlayCrossLength : overlayMainLength
     readonly property real overlayWindowHeight: isVertical
-        ? maximumOverlayMainLength + 2 * windowPadding : overlayCrossLength
+        ? overlayMainLength : overlayCrossLength
     readonly property real baseWindowWidth: isVertical
-        ? baseSurfaceCrossLength : baseSurfaceMainLength
+        ? baseSurfaceCrossLength : baseMainLength
     readonly property real baseWindowHeight: isVertical
-        ? baseSurfaceMainLength : baseSurfaceCrossLength
+        ? baseMainLength : baseSurfaceCrossLength
     readonly property real overlayWindowMainLength: isVertical
         ? overlayWindowHeight : overlayWindowWidth
     readonly property real baseWindowMainLength: isVertical
@@ -669,8 +679,14 @@ PlasmoidItem {
         }
     }
 
+    // Échelle d'affichage réelle de l'écran (1, 1,25, 1,5…), lue sur la fenêtre
+    // au repos quand la fenêtre agrandie s'ouvre.
+    property real dockPixelRatio: 1.0
+
     onOverlayVisibleChanged: {
         if (overlayVisible) {
+            var ratio = windowActions.devicePixelRatio(baseWindow);
+            dockPixelRatio = ratio > 0 ? ratio : 1.0;
             overlayCoverTimer.restart();
             overlayZoomReady = false;
             overlayZoomTimer.restart();
@@ -6283,6 +6299,8 @@ PlasmoidItem {
                 glassRim: root.glassRim
                 wallpaperInfo: root.wallpaperInfo
                 colorSampler: wallpaperLocator
+                // Mêmes couleurs de bordure qu'au repos.
+                sharedEdgeColors: baseSurface.edgeColors
                 backdropOrigin: Qt.point(
                     root.dockWindowOrigin(overlayWindow).x
                         + overlayBackgroundSurface.x,
@@ -6304,12 +6322,19 @@ PlasmoidItem {
                 // Le « cadre » (frame) est le rectangle qui contient le fond
                 // et les icônes ; le fond dessiné est rétréci de surfaceInset
                 // de chaque côté pour ne jamais toucher le bord de la fenêtre.
+                // L'agrandissement de chaque côté est arrondi à un pixel
+                // physique entier : un bord posé entre deux pixels est étalé
+                // sur les deux, paraît plus fin ou plus sombre, et change
+                // d'aspect à chaque image pendant le mouvement.
+                readonly property real sideGrowth: Math.round(
+                    (overlayContent.currentMainLength - root.restMainLength)
+                    / 2 * root.dockPixelRatio) / root.dockPixelRatio
+                readonly property real frameMain:
+                    root.baseMainLength + 2 * sideGrowth
                 readonly property real frameWidth: root.isVertical
-                    ? root.baseSurfaceCrossLength
-                    : overlayContent.currentMainLength + 2 * root.mainMargin
+                    ? root.baseSurfaceCrossLength : frameMain
                 readonly property real frameHeight: root.isVertical
-                    ? overlayContent.currentMainLength + 2 * root.mainMargin
-                    : root.baseSurfaceCrossLength
+                    ? frameMain : root.baseSurfaceCrossLength
                 x: (root.isVertical
                     ? overlayContent.surfaceCrossStart(frameWidth)
                     : (overlayContent.width - frameWidth) / 2)

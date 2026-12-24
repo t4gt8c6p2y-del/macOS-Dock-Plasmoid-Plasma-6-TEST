@@ -307,8 +307,17 @@ Kirigami.ShadowedRectangle {
     readonly property int colorColumns: 16
     property var edgeColors: []
     property bool samplingWarned: false
+    // Couleurs reprises d'un autre fond : la fenêtre agrandie montre celles du
+    // Dock au repos. Échantillonnées sur sa propre largeur, plus grande, elles
+    // feraient changer les côtés de couleur au survol. null = les siennes.
+    property var sharedEdgeColors: null
+    readonly property var shownEdgeColors: sharedEdgeColors !== null
+        ? sharedEdgeColors : edgeColors
 
     function refreshTint() {
+        if (sharedEdgeColors !== null) {
+            return;
+        }
         var colors = [];
         if (colorFromWallpaper && colorSampler && wallpaperInfo
                 && wallpaperInfo.source && width >= 8 && height >= 8) {
@@ -375,7 +384,7 @@ Kirigami.ShadowedRectangle {
         y: 0
         width: background.edgeWidth
         height: background.drawnWidth
-        colors: background.edgeColors
+        colors: background.shownEdgeColors
         baseOpacity: background.ringAlpha
     }
 
@@ -386,7 +395,7 @@ Kirigami.ShadowedRectangle {
         y: background.height - background.drawnWidth
         width: background.edgeWidth
         height: background.drawnWidth
-        colors: background.edgeColors
+        colors: background.shownEdgeColors
         baseOpacity: background.ringAlpha
     }
 
@@ -401,8 +410,8 @@ Kirigami.ShadowedRectangle {
         fullWidth: background.width
         ringRadius: background.radius
         ringWidth: background.drawnWidth
-        ringColor: background.edgeColors.length > 0
-            ? background.edgeColors[0] : "white"
+        ringColor: background.shownEdgeColors.length > 0
+            ? background.shownEdgeColors[0] : "white"
         baseOpacity: background.ringAlpha
     }
 
@@ -417,8 +426,8 @@ Kirigami.ShadowedRectangle {
         fullWidth: background.width
         ringRadius: background.radius
         ringWidth: background.drawnWidth
-        ringColor: background.edgeColors.length > 0
-            ? background.edgeColors[background.edgeColors.length - 1]
+        ringColor: background.shownEdgeColors.length > 0
+            ? background.shownEdgeColors[background.shownEdgeColors.length - 1]
             : "white"
         baseOpacity: background.ringAlpha
     }
