@@ -5817,9 +5817,10 @@ PlasmoidItem {
     }
 
     // --- Fenêtres créées à la demande --------------------------------------------
-    // Spotlight, Siri IA et la capture d'écran ne sont construites qu'à leur
-    // première utilisation, puis conservées : tant qu'on ne s'en sert pas,
-    // leurs milliers d'objets n'occupent ni mémoire ni temps au démarrage.
+    // Siri IA et la capture d'écran ne sont construites qu'à leur première
+    // utilisation, puis conservées : tant qu'on ne s'en sert pas, elles
+    // n'occupent ni mémoire ni temps. Spotlight, lui, est préparé quelques
+    // secondes après le démarrage pour s'ouvrir sans attendre.
     property var spotlightWindow: null
     property var screenshotWindow: null
     property var siriWindow: null
@@ -5829,6 +5830,16 @@ PlasmoidItem {
             spotlightWindow = spotlightComponent.createObject(root);
         }
         return spotlightWindow;
+    }
+
+    Timer {
+        interval: 3000
+        running: true
+        onTriggered: {
+            if (root.ensureSpotlight()) {
+                root.spotlightWindow.prepare();
+            }
+        }
     }
 
     function openSiriWindow(freshConversation) {

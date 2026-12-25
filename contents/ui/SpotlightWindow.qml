@@ -259,12 +259,15 @@ Window {
         // La fenêtre de conversation ne reprend pas la position ni la taille
         // de la fois d'avant.
         resetCompactGeometry();
-        refreshApps();
-        // L'index des noms de fichiers se prépare en arrière-plan pendant que
-        // l'on regarde les applications : la recherche de fichiers est immédiate.
-        if (backend) {
-            backend.prepareFileIndex(600);
+        // La liste des applications et l'index des fichiers sont relus une fois
+        // la fenêtre affichée (voir lateRefresh) : ils ne retardent plus son
+        // apparition. Seule une ouverture sans liste déjà lue l'attend.
+        if (allApps.length === 0) {
+            refreshApps();
+        } else {
+            resetGridSelection();
         }
+        lateRefresh.restart();
         aiView = false;
         query = initialText !== undefined ? String(initialText) : "";
         if (chat) {
@@ -520,23 +523,54 @@ Window {
         return parts.join("\n");
     }
 
-    function refreshApps() {
+    // Appelée par le Dock peu après son démarrage : la première ouverture n'a
+    // plus à lire la liste des applications.
+    function prepare() {
+        if (allApps.length === 0) {
+            refreshApps();
+        }
+    }
+
+    Timer {
+        id: lateRefresh
+
+        interval: 400
+        onTriggered: {
+            if (win.refreshApps(true)) {
+                win.rebuildResults();
+            }
+            // L'index des noms de fichiers se prépare en arrière-plan pendant
+            // que l'on regarde les applications.
+            if (win.backend) {
+                win.backend.prepareFileIndex(600);
+            }
+        }
+    }
+
+    // Rend vrai si la liste a changé. « keepSelection » : relecture faite après
+    // l'ouverture, qui ne doit pas déplacer la sélection pour rien.
+    function refreshApps(keepSelection) {
         var now = Date.now();
         if (allApps.length > 0 && now - appsReadAt < 15000) {
-            resetGridSelection();
-            return;
+            if (!keepSelection) {
+                resetGridSelection();
+            }
+            return false;
         }
         var fresh = backend ? backend.applications() : [];
         appsReadAt = now;
         var signature = appsSignatureOf(fresh);
         if (fresh.length > 0 && allApps.length > 0 && signature === appsSignature) {
-            resetGridSelection();
-            return;
+            if (!keepSelection) {
+                resetGridSelection();
+            }
+            return false;
         }
         appsSignature = signature;
         allApps = fresh;
         rebuildAppSearchData();
         buildSections();
+        return true;
     }
 
     // Champs de recherche des applications, normalisés une seule fois (minuscules
