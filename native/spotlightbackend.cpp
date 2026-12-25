@@ -817,8 +817,10 @@ void SpotlightBackend::prepareFileIndex(int maxAgeSeconds)
     const QString home = QDir::homePath();
     auto future = QtConcurrent::run([self, home]() {
         const std::shared_ptr<const FileIndexData> built = buildFileIndex(home);
+        // L'application sert de contexte : « self » n'est testé que sur le fil
+        // principal, même si le Dock a été retiré pendant l'indexation.
         QMetaObject::invokeMethod(
-            self.data(),
+            QCoreApplication::instance(),
             [self, built]() {
                 if (!self) {
                     return;
@@ -875,7 +877,7 @@ void SpotlightBackend::searchFiles(const QString &query)
             return;
         }
         QMetaObject::invokeMethod(
-            self.data(),
+            QCoreApplication::instance(),
             [self, counter, generation, shown, results]() {
                 if (self && counter->load() == generation) {
                     Q_EMIT self->filesFound(shown, results);

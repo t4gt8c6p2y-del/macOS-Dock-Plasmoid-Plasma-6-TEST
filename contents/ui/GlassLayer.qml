@@ -17,6 +17,8 @@ Item {
     // Position du Dock à l'écran (coin supérieur gauche).
     property real originX: 0
     property real originY: 0
+    // Zone la plus grande que ce verre puisse couvrir (voir GlassGpu).
+    property rect stableArea: Qt.rect(0, 0, 0, 0)
     // Réglages reçus de DockBackground (voir configure).
     property var cfg: ({})
     // Position du curseur sur le verre, en 0..1 (-1 : absent) : reflet de coin
@@ -68,6 +70,9 @@ Item {
             });
             item.originY = Qt.binding(function() {
                 return layer.originY;
+            });
+            item.stableArea = Qt.binding(function() {
+                return layer.stableArea;
             });
             item.active = Qt.binding(function() {
                 return layer.active;

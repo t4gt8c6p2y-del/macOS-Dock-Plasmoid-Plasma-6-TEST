@@ -53,6 +53,8 @@ Kirigami.ShadowedRectangle {
     // coordonnées écran : [{ id, x, y, w, h }] (voir main.qml). Vide = seul le
     // fond d'écran est visible à travers le verre.
     property var backdropWindows: []
+    // Zone la plus grande que ce fond puisse couvrir (voir GlassGpu), ou vide.
+    property rect glassStableArea: Qt.rect(0, 0, 0, 0)
     // Faux : le verre n'affiche que le fond d'écran (réglage « temps réel »).
     property bool liveBackdrop: true
     // Rayon du flou en pixels (0 = net).
@@ -180,6 +182,9 @@ Kirigami.ShadowedRectangle {
             });
             item.originY = Qt.binding(function() {
                 return background.backdropOrigin.y;
+            });
+            item.stableArea = Qt.binding(function() {
+                return background.glassStableArea;
             });
         }
     }

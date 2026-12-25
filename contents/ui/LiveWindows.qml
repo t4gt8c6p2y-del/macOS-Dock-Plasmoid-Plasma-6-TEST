@@ -27,9 +27,13 @@ Item {
     property real regionY: 0
     // Faux : aucun flux n'est ouvert (fenêtre du Dock masquée).
     property bool running: true
-    // Une fenêtre commence à être capturée un peu avant d'atteindre la zone,
-    // pour que son image soit déjà là quand elle passe sous le Dock.
+    // Une fenêtre qui bouge commence à être capturée un peu avant d'atteindre
+    // la zone, pour que son image soit déjà là quand elle passe sous le Dock.
+    // Immobile hors de la zone, elle ne change aucun pixel du verre : elle
+    // n'est pas capturée (un flux coûte du GPU et de la mémoire vidéo).
     property real prefetchMargin: 240
+    // Durée sans mouvement après laquelle une fenêtre est dite immobile.
+    property int movingHoldMs: 3000
 
     // Nombre de fenêtres qui touchent réellement la zone.
     property int touchingCount: 0
@@ -213,6 +217,25 @@ Item {
                 && !(thumbnailLoader.item && thumbnailLoader.item.hasThumbnail)
             onPendingChanged: Qt.callLater(scene.recountPending)
 
+            property bool moving: false
+
+            function noteMoved() {
+                moving = true;
+                stillTimer.restart();
+            }
+
+            onWxChanged: noteMoved()
+            onWyChanged: noteMoved()
+            onWwChanged: noteMoved()
+            onWhChanged: noteMoved()
+
+            Timer {
+                id: stillTimer
+
+                interval: scene.movingHoldMs
+                onTriggered: slot.moving = false
+            }
+
             x: slot.wx - scene.regionX
             y: slot.wy - scene.regionY
             width: slot.ww
@@ -225,7 +248,7 @@ Item {
                 anchors.fill: parent
                 active: scene.running && slot.windowId !== undefined
                     && scene.intersects(slot.wx, slot.wy, slot.ww, slot.wh,
-                        scene.prefetchMargin)
+                        slot.moving ? scene.prefetchMargin : 0)
                 sourceComponent: PipeWireThumbnail {
                     windowId: slot.windowId
                 }

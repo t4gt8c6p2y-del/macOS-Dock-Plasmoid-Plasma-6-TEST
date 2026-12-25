@@ -1887,7 +1887,8 @@ PlasmoidItem {
         backdropUpdatePending = false;
         var screen = baseWindow ? baseWindow.screen : null;
         var dockWants = glassEnabled && liveBackdrop;
-        var spotlightWants = spotlightWindow.visible && spotlightLiveBackdrop;
+        var spotlightWants = spotlightWindow !== null && spotlightWindow.visible
+            && spotlightLiveBackdrop;
         if (!(dockWants || spotlightWants) || !screen) {
             if (backdropWindowsKey !== "") {
                 backdropWindows = [];
@@ -3579,7 +3580,7 @@ PlasmoidItem {
     onShowSpotlightButtonChanged: syncToolLaunchers()
     onShowSiriButtonChanged: {
         syncToolLaunchers();
-        if (!showSiriButton) {
+        if (!showSiriButton && siriWindow) {
             siriWindow.closeSiri();
         }
     }
@@ -5727,10 +5728,30 @@ PlasmoidItem {
 
         replaceLauncher: root.spotlightReplaceLauncher
 
-        onAssistantRequested: siriWindow.openSiri(false)
+        onAssistantRequested: root.openSiriWindow(false)
         onScreenshotRequested: {
-            spotlightWindow.closeSpotlight();
-            screenshotWindow.start();
+            if (root.spotlightWindow) {
+                root.spotlightWindow.closeSpotlight();
+            }
+            root.startScreenshot();
+        }
+
+        // La fenêtre Spotlight écoute elle-même ces signaux une fois créée ; la
+        // toute première demande, reçue avant sa création, est relayée ici.
+        onToggleRequested: {
+            if (!root.spotlightWindow && root.ensureSpotlight()) {
+                root.spotlightWindow.toggleSpotlight();
+            }
+        }
+        onShowRequested: {
+            if (!root.spotlightWindow && root.ensureSpotlight()) {
+                root.spotlightWindow.openSpotlight("");
+            }
+        }
+        onQueryRequested: (text) => {
+            if (!root.spotlightWindow && root.ensureSpotlight()) {
+                root.spotlightWindow.openSpotlight(text);
+            }
         }
     }
 
@@ -5795,74 +5816,115 @@ PlasmoidItem {
         }
     }
 
-    SpotlightWindow {
-        id: spotlightWindow
+    // --- Fenêtres créées à la demande --------------------------------------------
+    // Spotlight, Siri IA et la capture d'écran ne sont construites qu'à leur
+    // première utilisation, puis conservées : tant qu'on ne s'en sert pas,
+    // leurs milliers d'objets n'occupent ni mémoire ni temps au démarrage.
+    property var spotlightWindow: null
+    property var screenshotWindow: null
+    property var siriWindow: null
 
-        backend: spotlightBackend
-        chat: aiChat
-        prompts: root.aiPrompts
-        favorites: Plasmoid.configuration.spotlightFavorites || []
-        wallpaperInfo: root.wallpaperInfo
-        colorSampler: wallpaperLocator
-        backdropWindows: root.backdropWindows
-        liveBackdrop: root.spotlightLiveBackdrop
-        glassTint: root.spotlightGlassTint
-        glassDarken: root.spotlightGlassDarken
-        borderStrength: root.spotlightBorderStrength
-        borderWidth: root.spotlightBorderWidth
-        menuBlurPx: root.spotlightMenuBlur
-        menuThickness: root.spotlightMenuThickness
-        menuRefraction: root.spotlightMenuRefraction
-        menuIor: root.spotlightMenuIor
-        menuChroma: root.spotlightMenuChroma
-        menuSpec: root.spotlightMenuSpec
-        menuAnimationSpeed: root.spotlightMenuSpeed
-        menuCornerRadius: root.menuCornerRadius
-        menuItemCornerRadius: root.menuItemCornerRadius
-        uiGlassBlur: root.glassUiBlur
-        assistantEnabled: root.showSiriButton
-
-        onFavoritesChangeRequested: (ids) => {
-            Plasmoid.configuration.spotlightFavorites = ids;
+    function ensureSpotlight() {
+        if (!spotlightWindow) {
+            spotlightWindow = spotlightComponent.createObject(root);
         }
-        onAssistantRequested: (freshConversation) => {
+        return spotlightWindow;
+    }
+
+    function openSiriWindow(freshConversation) {
+        if (!siriWindow) {
+            siriWindow = siriComponent.createObject(root);
+        }
+        if (siriWindow) {
             siriWindow.openSiri(freshConversation);
         }
-        onScreenshotRequested: screenshotWindow.start()
-        onSettingsRequested: Plasmoid.internalAction("configure").trigger()
+    }
+
+    function startScreenshot() {
+        if (!screenshotWindow) {
+            screenshotWindow = screenshotComponent.createObject(root);
+        }
+        if (screenshotWindow) {
+            screenshotWindow.start();
+        }
+    }
+
+    Component {
+        id: spotlightComponent
+
+        SpotlightWindow {
+            backend: spotlightBackend
+            chat: aiChat
+            prompts: root.aiPrompts
+            favorites: Plasmoid.configuration.spotlightFavorites || []
+            wallpaperInfo: root.wallpaperInfo
+            colorSampler: wallpaperLocator
+            backdropWindows: root.backdropWindows
+            liveBackdrop: root.spotlightLiveBackdrop
+            glassTint: root.spotlightGlassTint
+            glassDarken: root.spotlightGlassDarken
+            borderStrength: root.spotlightBorderStrength
+            borderWidth: root.spotlightBorderWidth
+            menuBlurPx: root.spotlightMenuBlur
+            menuThickness: root.spotlightMenuThickness
+            menuRefraction: root.spotlightMenuRefraction
+            menuIor: root.spotlightMenuIor
+            menuChroma: root.spotlightMenuChroma
+            menuSpec: root.spotlightMenuSpec
+            menuAnimationSpeed: root.spotlightMenuSpeed
+            menuCornerRadius: root.menuCornerRadius
+            menuItemCornerRadius: root.menuItemCornerRadius
+            uiGlassBlur: root.glassUiBlur
+            assistantEnabled: root.showSiriButton
+
+            onFavoritesChangeRequested: (ids) => {
+                Plasmoid.configuration.spotlightFavorites = ids;
+            }
+            onAssistantRequested: (freshConversation) => {
+                root.openSiriWindow(freshConversation);
+            }
+            onScreenshotRequested: root.startScreenshot()
+            onSettingsRequested: Plasmoid.internalAction("configure").trigger()
+        }
     }
 
     // Capture d'écran « Demander à Siri » : la zone choisie s'ouvre dans la
     // fenêtre de conversation du Spotlight.
-    ScreenshotWindow {
-        id: screenshotWindow
+    Component {
+        id: screenshotComponent
 
-        backend: spotlightBackend
+        ScreenshotWindow {
+            backend: spotlightBackend
 
-        onImageReady: (path) => {
-            spotlightWindow.openWithImage(path);
+            onImageReady: (path) => {
+                if (root.ensureSpotlight()) {
+                    root.spotlightWindow.openWithImage(path);
+                }
+            }
         }
     }
 
-    SiriWindow {
-        id: siriWindow
+    Component {
+        id: siriComponent
 
-        backend: spotlightBackend
-        chat: aiChat
-        prompts: root.aiPrompts
-        lightMode: Math.round(root.boundedNumber(
-            Plasmoid.configuration.siriTheme, 1, 0, 1)) === 1
-        listMode: Plasmoid.configuration.siriListMode === true
-        sidebarBlur: Plasmoid.configuration.siriSidebarBlur !== false
-        menuAnimationSpeed: root.spotlightMenuSpeed
-        menuCornerRadius: root.menuCornerRadius
-        menuItemCornerRadius: root.menuItemCornerRadius
-        uiGlassBlur: root.glassUiBlur
-        onListModeRequested: (value) => {
-            Plasmoid.configuration.siriListMode = value;
+        SiriWindow {
+            backend: spotlightBackend
+            chat: aiChat
+            prompts: root.aiPrompts
+            lightMode: Math.round(root.boundedNumber(
+                Plasmoid.configuration.siriTheme, 1, 0, 1)) === 1
+            listMode: Plasmoid.configuration.siriListMode === true
+            sidebarBlur: Plasmoid.configuration.siriSidebarBlur !== false
+            menuAnimationSpeed: root.spotlightMenuSpeed
+            menuCornerRadius: root.menuCornerRadius
+            menuItemCornerRadius: root.menuItemCornerRadius
+            uiGlassBlur: root.glassUiBlur
+            onListModeRequested: (value) => {
+                Plasmoid.configuration.siriListMode = value;
+            }
+
+            onSettingsRequested: Plasmoid.internalAction("configure").trigger()
         }
-
-        onSettingsRequested: Plasmoid.internalAction("configure").trigger()
     }
 
     Window {
@@ -6301,6 +6363,23 @@ PlasmoidItem {
                 colorSampler: wallpaperLocator
                 // Mêmes couleurs de bordure qu'au repos.
                 sharedEdgeColors: baseSurface.edgeColors
+                // Le verre est préparé à la taille maximale du Dock agrandi,
+                // centré comme lui. Marge multiple de 32 px : le flou tombe sur
+                // la même grille de pixels que celui du Dock au repos.
+                glassStableArea: {
+                    var origin = root.dockWindowOrigin(overlayWindow);
+                    var margin = 32 * Math.ceil(root.overlaySideRoom / 32);
+                    var length = root.baseMainLength
+                        - 2 * root.surfaceInset + 2 * margin;
+                    if (root.isVertical) {
+                        return Qt.rect(origin.x + x, origin.y
+                            + (overlayContent.height - length) / 2,
+                            width, length);
+                    }
+                    return Qt.rect(origin.x
+                        + (overlayContent.width - length) / 2,
+                        origin.y + y, length, height);
+                }
                 backdropOrigin: Qt.point(
                     root.dockWindowOrigin(overlayWindow).x
                         + overlayBackgroundSurface.x,

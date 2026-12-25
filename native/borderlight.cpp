@@ -42,13 +42,24 @@ void BorderLight::paint(QPainter *painter)
     const double band = lineWidth + depth + 1.0;
     const double lightRadius = std::max(1.0, m_lightRadius);
     const double falloff = 2.2 / (lightRadius * lightRadius);
+    // Loin du haut et du bas, seuls les pixels à moins de « band » des côtés
+    // peuvent être dessinés : l'intérieur du Dock n'est pas parcouru.
+    const double cornerZone = std::max(radius, band) + 1.0;
+    const int sideColumns = std::min(imageWidth, int(std::ceil((band + 1.0) * dpr)) + 1);
 
     for (int y = 0; y < imageHeight; ++y) {
         QRgb *line = reinterpret_cast<QRgb *>(image.scanLine(y));
         const double ly = (double(y) + 0.5) / dpr;
         const double qy = std::fabs(ly - halfHeight) - (halfHeight - radius);
         const double oy = std::max(qy, 0.0);
+        const bool middleRow = ly > cornerZone && ly < h - cornerZone;
         for (int x = 0; x < imageWidth; ++x) {
+            if (middleRow && x == sideColumns) {
+                x = std::max(x, imageWidth - sideColumns);
+                if (x >= imageWidth) {
+                    break;
+                }
+            }
             const double lx = (double(x) + 0.5) / dpr;
             const double qx = std::fabs(lx - halfWidth) - (halfWidth - radius);
             const double ox = std::max(qx, 0.0);

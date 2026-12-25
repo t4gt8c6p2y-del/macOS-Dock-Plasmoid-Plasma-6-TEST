@@ -174,6 +174,29 @@ Item {
         return text;
     }
 
+    // Zone (écran) la plus grande que le fond puisse couvrir, ou vide. Quand
+    // elle est donnée, la scène est construite à cette taille une fois pour
+    // toutes : pendant que le Dock grandit sous le pointeur, ses textures ne
+    // sont pas réallouées et le flou n'est pas recalculé, seul le contour du
+    // verre change. La zone doit être centrée sur le fond.
+    property rect stableArea: Qt.rect(0, 0, 0, 0)
+    readonly property bool stableScene: stableArea.width > 0
+        && stableArea.width >= width && stableArea.height >= height
+    // Coin (écran) et taille de la scène, puis sa place dans ce verre.
+    readonly property real sceneX: (stableScene ? stableArea.x : originX) - pad
+    readonly property real sceneY: (stableScene ? stableArea.y : originY) - pad
+    readonly property real sceneWidth:
+        (stableScene ? stableArea.width : width) + 2 * pad
+    readonly property real sceneHeight:
+        (stableScene ? stableArea.height : height) + 2 * pad
+    readonly property real sceneLeft: stableScene ? sceneX - originX : -pad
+    readonly property real sceneTop: stableScene ? sceneY - originY : -pad
+
+    // Image lue par les shaders du verre. Sans flou, c'est la scène elle-même :
+    // une passe et une texture de moins.
+    readonly property Item glassSource: doubleBlur ? blurredTwice
+        : (blurAmount > 0.001 ? blurred : sceneContent)
+
     // --- La scène : le fond d'écran et les fenêtres ---------------------------
     // La scène doit rester « visible » pour Qt : un flux de capture PipeWire
     // s'éteint dès que son élément est invisible, et les fenêtres ne seraient
@@ -182,10 +205,10 @@ Item {
     Item {
         id: sceneContent
 
-        x: -gpu.pad - 100000
-        y: -gpu.pad
-        width: gpu.width + 2 * gpu.pad
-        height: gpu.height + 2 * gpu.pad
+        x: gpu.sceneLeft - 100000
+        y: gpu.sceneTop
+        width: gpu.sceneWidth
+        height: gpu.sceneHeight
         // MultiEffect exige une source « en couche » (layer).
         layer.enabled: true
         layer.smooth: true
@@ -193,8 +216,8 @@ Item {
         Image {
             id: wallpaper
 
-            x: gpu.pad - gpu.originX
-            y: gpu.pad - gpu.originY
+            x: -gpu.sceneX
+            y: -gpu.sceneY
             width: gpu.wallpaperInfo.width
             height: gpu.wallpaperInfo.height
             source: gpu.fileUrl(gpu.wallpaperInfo.source)
@@ -219,10 +242,10 @@ Item {
                     return gpu.windows;
                 });
                 item.regionX = Qt.binding(function() {
-                    return gpu.originX - gpu.pad;
+                    return gpu.sceneX;
                 });
                 item.regionY = Qt.binding(function() {
-                    return gpu.originY - gpu.pad;
+                    return gpu.sceneY;
                 });
                 item.running = Qt.binding(function() {
                     return gpu.windowShown;
@@ -243,16 +266,18 @@ Item {
     Item {
         id: maskItem
 
-        x: -gpu.pad
-        y: -gpu.pad
+        x: gpu.sceneLeft
+        y: gpu.sceneTop
         width: sceneContent.width
         height: sceneContent.height
-        layer.enabled: true
+        layer.enabled: !gpu.refraction
         visible: false
 
         Rectangle {
-            anchors.fill: parent
-            anchors.margins: gpu.pad
+            x: -gpu.sceneLeft
+            y: -gpu.sceneTop
+            width: gpu.width
+            height: gpu.height
             radius: gpu.cornerRadius
             color: "black"
         }
@@ -264,8 +289,8 @@ Item {
     MultiEffect {
         id: blurred
 
-        x: -gpu.pad
-        y: -gpu.pad
+        x: gpu.sceneLeft
+        y: gpu.sceneTop
         width: sceneContent.width
         height: sceneContent.height
         source: sceneContent
@@ -274,10 +299,10 @@ Item {
         blur: gpu.blurAmount
         blurMax: 64
         maskEnabled: !gpu.refraction
-        maskSource: maskItem
+        maskSource: gpu.refraction ? null : maskItem
         maskThresholdMin: 0.5
         maskSpreadAtMin: 1.0
-        layer.enabled: gpu.refraction && !gpu.slab
+        layer.enabled: gpu.refraction && !gpu.slab && gpu.blurAmount > 0.001
         visible: !gpu.refraction
     }
 
@@ -285,11 +310,11 @@ Item {
     MultiEffect {
         id: blurredTwice
 
-        x: -gpu.pad
-        y: -gpu.pad
+        x: gpu.sceneLeft
+        y: gpu.sceneTop
         width: sceneContent.width
         height: sceneContent.height
-        source: blurred
+        source: gpu.doubleBlur ? blurred : null
         autoPaddingEnabled: false
         blurEnabled: gpu.doubleBlur
         blur: gpu.blurAmount
@@ -305,12 +330,12 @@ Item {
         active: gpu.liquid
 
         sourceComponent: ShaderEffect {
-            x: -gpu.pad
-            y: -gpu.pad
+            x: gpu.sceneLeft
+            y: gpu.sceneTop
             width: sceneContent.width
             height: sceneContent.height
 
-            property var source: blurred
+            property var source: gpu.glassSource
             property vector2d regionSize: Qt.vector2d(width, height)
             property vector2d glassSize: Qt.vector2d(gpu.width, gpu.height)
             property real glassRadius: gpu.cornerRadius
@@ -375,7 +400,7 @@ Item {
                 dark: true
                 src: slabScene
                 srcSize: Qt.size(sceneContent.width, sceneContent.height)
-                origin: Qt.point(gpu.pad, gpu.pad)
+                origin: Qt.point(-gpu.sceneLeft, -gpu.sceneTop)
                 cornerR: gpu.cornerRadius
                 thickness: 18
                 strengthMul: 1.1
@@ -415,12 +440,12 @@ Item {
         active: gpu.refraction && !gpu.liquid && !gpu.slab
 
         sourceComponent: ShaderEffect {
-            x: -gpu.pad
-            y: -gpu.pad
+            x: gpu.sceneLeft
+            y: gpu.sceneTop
             width: sceneContent.width
             height: sceneContent.height
 
-            property var source: gpu.doubleBlur ? blurredTwice : blurred
+            property var source: gpu.glassSource
             property vector2d regionSize: Qt.vector2d(width, height)
             property vector2d dockSize: Qt.vector2d(gpu.width, gpu.height)
             property real cornerRadius: gpu.cornerRadius
