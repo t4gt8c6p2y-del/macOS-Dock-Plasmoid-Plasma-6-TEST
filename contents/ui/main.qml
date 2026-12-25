@@ -6171,7 +6171,44 @@ PlasmoidItem {
             }
 
             readonly property real mainLength: root.isVertical ? height : width
-            readonly property var itemGeometry: calculateItemGeometry()
+            // Pendant que les icônes avancent, la géométrie est figée puis
+            // calculée une seule fois : sinon chaque icône qui bouge la faisait
+            // recalculer en entier (coût au carré du nombre d'icônes).
+            property var heldGeometry: null
+            property bool geometryHeld: false
+            readonly property var itemGeometry: geometryHeld
+                ? heldGeometry : calculateItemGeometry()
+
+            FrameAnimation {
+                id: overlayScaleDriver
+
+                onTriggered: overlayContent.advanceItems(frameTime)
+            }
+
+            function advanceItems(frameSeconds) {
+                var items = [trashOverlayItem, powerOverlayItem];
+                var repeaters = [overlayRepeater, folderOverlayRepeater,
+                    removableVolumeOverlayRepeater];
+                for (var r = 0; r < repeaters.length; ++r) {
+                    for (var i = 0; i < repeaters[r].count; ++i) {
+                        items.push(repeaters[r].itemAt(i));
+                    }
+                }
+                heldGeometry = itemGeometry;
+                geometryHeld = true;
+                var moving = false;
+                for (var n = 0; n < items.length; ++n) {
+                    var item = items[n];
+                    if (item && item.scaleFollowEnabled && !item.scaleSettled) {
+                        item.advanceScale(frameSeconds);
+                        moving = moving || !item.scaleSettled;
+                    }
+                }
+                geometryHeld = false;
+                if (!moving) {
+                    overlayScaleDriver.stop();
+                }
+            }
             readonly property real currentIconMainLength:
                 itemGeometry.iconMainLength
             readonly property real currentMainLength: itemGeometry.mainLength
@@ -6714,6 +6751,7 @@ PlasmoidItem {
 
                     delegate: TaskDelegate {
                         inOverlay: true
+                        scaleDriver: overlayScaleDriver
                         displayScale: root.scaleForIndex(
                             root.taskDockStartIndex
                                 + root.visualIndexForModelIndex(index),
@@ -6739,6 +6777,7 @@ PlasmoidItem {
                         required property int index
 
                         inOverlay: true
+                        scaleDriver: overlayScaleDriver
                         folderIndex: index
                         folderUrl: root.folderUrlAt(index)
                         dockIndex: root.folderDockIndex + index
@@ -6766,6 +6805,7 @@ PlasmoidItem {
                         required property int index
                         required property string udi
                         inOverlay: true
+                        scaleDriver: overlayScaleDriver
                         required property string displayName
                         required property string iconName
                         required property string kind
@@ -6807,6 +6847,7 @@ PlasmoidItem {
 
                     visible: root.showTrash
                     inOverlay: true
+                    scaleDriver: overlayScaleDriver
                     dockIndex: root.trashDockIndex
                     utilityType: "trash"
                     displayScale: root.scaleForIndex(dockIndex,
@@ -6827,6 +6868,7 @@ PlasmoidItem {
 
                     visible: root.showPowerButton
                     inOverlay: true
+                    scaleDriver: overlayScaleDriver
                     dockIndex: root.powerButtonDockIndex
                     displayScale: root.scaleForIndex(dockIndex,
                         root.lastPointerMain, root.overlayZoomActive,

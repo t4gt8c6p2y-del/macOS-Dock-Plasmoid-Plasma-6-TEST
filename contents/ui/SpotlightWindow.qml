@@ -259,9 +259,9 @@ Window {
         // La fenêtre de conversation ne reprend pas la position ni la taille
         // de la fois d'avant.
         resetCompactGeometry();
-        // La liste des applications et l'index des fichiers sont relus une fois
-        // la fenêtre affichée (voir lateRefresh) : ils ne retardent plus son
-        // apparition. Seule une ouverture sans liste déjà lue l'attend.
+        // La liste des applications est relue une fois la fenêtre affichée (voir
+        // lateRefresh). L'index des fichiers, lui, n'est construit qu'en mode
+        // Fichiers : il parcourt tout le dossier personnel.
         if (allApps.length === 0) {
             refreshApps();
         } else {
@@ -538,11 +538,6 @@ Window {
         onTriggered: {
             if (win.refreshApps(true)) {
                 win.rebuildResults();
-            }
-            // L'index des noms de fichiers se prépare en arrière-plan pendant
-            // que l'on regarde les applications.
-            if (win.backend) {
-                win.backend.prepareFileIndex(600);
             }
         }
     }

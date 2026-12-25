@@ -94,6 +94,17 @@ Item {
     property real scaleVelocity: 0.0
     property bool scaleSettled: true
 
+    // Fenêtre agrandie : un seul « pilote » avance toutes les icônes à chaque
+    // image (voir main.qml). Sans pilote, l'icône s'anime elle-même.
+    property var scaleDriver: null
+    function wakeDriver() {
+        if (scaleDriver && !scaleSettled) {
+            scaleDriver.start();
+        }
+    }
+    onScaleSettledChanged: wakeDriver()
+    onScaleDriverChanged: wakeDriver()
+
     onTargetScaleChanged: {
         if (targetScale !== currentScale) {
             scaleSettled = false;
@@ -150,7 +161,8 @@ Item {
         // Laeuft nur, solange sich die Feder tatsaechlich bewegt. Symbole im
         // unvergroesserten Basisfenster haben ein konstantes Ziel und takten
         // deshalb nie.
-        running: root.scaleFollowEnabled && !root.scaleSettled
+        running: root.scaleFollowEnabled && !root.scaleDriver
+            && !root.scaleSettled
         onTriggered: root.advanceScale(frameTime)
     }
 

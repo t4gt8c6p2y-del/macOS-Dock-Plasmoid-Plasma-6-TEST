@@ -42,6 +42,9 @@
 #include <algorithm>
 #include <cstddef>
 #include <memory>
+#ifdef __GLIBC__
+#include <malloc.h>
+#endif
 #include <vector>
 
 #include <KApplicationTrader>
@@ -237,7 +240,9 @@ std::shared_ptr<const FileIndexData> buildFileIndex(const QString &root)
 
             FileIndexEntry entry;
             entry.name = name;
-            entry.folded = foldName(name);
+            const QString folded = foldName(name);
+            // Nom déjà en minuscules sans accents : une seule copie en mémoire.
+            entry.folded = folded == name ? name : folded;
             entry.dir = directoryIndex;
             entry.depth = depth;
             entry.isDirectory = isDirectory;
@@ -568,12 +573,16 @@ SpotlightBackend::SpotlightBackend(QObject *parent)
     });
     m_appearanceTimer.start();
 
-    // L'index des fichiers est libéré après 20 minutes sans recherche.
+    // L'index des fichiers est libéré après 5 minutes sans recherche.
     m_fileIndexIdleTimer.setSingleShot(true);
-    m_fileIndexIdleTimer.setInterval(20 * 60 * 1000);
+    m_fileIndexIdleTimer.setInterval(5 * 60 * 1000);
     connect(&m_fileIndexIdleTimer, &QTimer::timeout, this, [this]() {
         if (!m_fileIndexBuilding) {
             m_fileIndex.reset();
+#ifdef __GLIBC__
+            // Rend au système la mémoire des centaines de milliers de noms.
+            malloc_trim(0);
+#endif
         }
     });
 }
