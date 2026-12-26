@@ -626,18 +626,33 @@ PlasmoidItem {
     readonly property bool overlayVisible:
         (overlayOpen || overlayCollapsing || startupBounceCount > 0)
             && dockWindowVisible
-    // Vrai peu après l'affichage de la fenêtre agrandie, le temps qu'elle ait
-    // dessiné sa première image : la base garde alors sa teinte et sa bordure
-    // jusque-là, puis ne montre plus que son verre (voir
+    // Vrai une fois que la fenêtre agrandie a réellement affiché sa première
+    // image. Jusque-là, la fenêtre au repos ne change rien : s'effacer plus tôt
+    // faisait disparaître le Dock un instant au survol (clignotement).
+    property bool overlayPresented: false
+    // La fenêtre agrandie est à l'écran : la base cache ses icônes, sa teinte
+    // et sa bordure, et ne montre plus que son verre (voir
     // DockBackground.coveredByOverlay).
-    property bool overlayCovering: false
+    readonly property bool overlayShown: overlayVisible && overlayPresented
+    onOverlayPresentedChanged: updateOverlayZoomReady()
 
+    // Écouté seulement entre l'ouverture et la première image affichée.
+    Connections {
+        target: root.overlayVisible && !root.overlayPresented
+            ? overlayWindow : null
+
+        function onFrameSwapped() {
+            root.overlayPresented = root.overlayVisible;
+        }
+    }
+
+    // Secours si aucune image n'était signalée.
     Timer {
-        id: overlayCoverTimer
+        id: overlayPresentTimer
 
-        interval: 60
+        interval: 250
         repeat: false
-        onTriggered: root.overlayCovering = root.overlayVisible
+        onTriggered: root.overlayPresented = root.overlayVisible
     }
 
     // Les icônes ne commencent à s'agrandir que lorsque le fond de la fenêtre
@@ -665,7 +680,8 @@ PlasmoidItem {
             overlayZoomReady = false;
             return;
         }
-        if (!overlayZoomReady && overlayBackgroundSurface.glassHandoffReady) {
+        if (!overlayZoomReady && overlayPresented
+                && overlayBackgroundSurface.glassHandoffReady) {
             overlayZoomTimer.stop();
             overlayZoomReady = true;
         }
@@ -687,13 +703,13 @@ PlasmoidItem {
         if (overlayVisible) {
             var ratio = windowActions.devicePixelRatio(baseWindow);
             dockPixelRatio = ratio > 0 ? ratio : 1.0;
-            overlayCoverTimer.restart();
+            overlayPresentTimer.restart();
             overlayZoomReady = false;
             overlayZoomTimer.restart();
             updateOverlayZoomReady();
         } else {
-            overlayCoverTimer.stop();
-            overlayCovering = false;
+            overlayPresentTimer.stop();
+            overlayPresented = false;
             updateOverlayZoomReady();
         }
     }
@@ -5441,11 +5457,11 @@ PlasmoidItem {
                 glassRim: root.glassRim
                 // Effacé (mais toujours dessiné) dès que le fond de la fenêtre
                 // agrandie est prêt à le remplacer.
-                externalOpacity: root.overlayVisible
+                externalOpacity: root.overlayShown
                     && overlayBackgroundSurface.glassHandoffReady ? 0.01 : 1.0
                 // En attendant, la fenêtre agrandie dessine déjà la teinte et
                 // la bordure ; ce fond-ci ne montre plus que son verre.
-                coveredByOverlay: root.overlayCovering
+                coveredByOverlay: root.overlayShown
                 wallpaperInfo: root.wallpaperInfo
                 colorSampler: wallpaperLocator
                 backdropOrigin: Qt.point(
@@ -5468,7 +5484,7 @@ PlasmoidItem {
                 id: baseContentLayer
 
                 anchors.fill: parent
-                opacity: root.overlayVisible ? 0.0 : 1.0
+                opacity: root.overlayShown ? 0.0 : 1.0
 
                 FolderDropTarget {
                     anchors.fill: parent
