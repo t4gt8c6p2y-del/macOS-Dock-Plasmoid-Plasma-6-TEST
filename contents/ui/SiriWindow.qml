@@ -213,6 +213,30 @@ Window {
         return Math.ceil(radius - Math.sqrt(Math.max(0, radius * radius - across * across))) + 1;
     }
 
+    // La fenêtre est détruite un moment après sa fermeture (voir main.qml) : ce
+    // que l'on y avait laissé est repris par la suivante. Une fenêtre réduite
+    // reste « visible » et n'est donc pas détruite.
+    readonly property bool releasable: !visible && !zooming && pickProcess === -1
+
+    function saveState() {
+        var keepSize = sized && !wasMaximized;
+        return { "width": keepSize ? width : 0, "height": keepSize ? height : 0,
+            "maximized": wasMaximized, "draft": input.text };
+    }
+
+    function restoreState(state) {
+        if (!state) {
+            return;
+        }
+        if (state.width > 0 && state.height > 0) {
+            width = state.width;
+            height = state.height;
+            sized = true;
+        }
+        wasMaximized = state.maximized;
+        input.text = state.draft;
+    }
+
     function openSiri(freshConversation) {
         glassTheme = glassBlur.theme();
         if (chat) {

@@ -808,6 +808,13 @@ bool SpotlightBackend::showApplicationLocation(const QString &desktopId)
 
 // --- Fichiers ---------------------------------------------------------------
 
+void SpotlightBackend::trimMemory()
+{
+#ifdef __GLIBC__
+    malloc_trim(0);
+#endif
+}
+
 void SpotlightBackend::prepareFileIndex(int maxAgeSeconds)
 {
     // L'index reste en mémoire tant que le Spotlight sert ; il est libéré après

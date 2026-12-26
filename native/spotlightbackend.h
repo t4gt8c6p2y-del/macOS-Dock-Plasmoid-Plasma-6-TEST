@@ -138,6 +138,8 @@ public:
      * cours de construction.
      */
     Q_INVOKABLE void prepareFileIndex(int maxAgeSeconds);
+    // Rend au système la mémoire libérée (après la fermeture d'une fenêtre).
+    Q_INVOKABLE void trimMemory();
     Q_INVOKABLE QVariantList recentFiles(int limit) const;
     Q_INVOKABLE bool openPath(const QString &path);
     Q_INVOKABLE void revealPath(const QString &path);

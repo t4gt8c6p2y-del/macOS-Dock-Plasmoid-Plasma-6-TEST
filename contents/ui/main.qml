@@ -5371,8 +5371,46 @@ PlasmoidItem {
             if (!visible) {
                 root.baseHovered = false;
             }
+            sizeRetries = 0;
+            sizeCheckTimer.restart();
             root.republishTaskGeometry();
             geometryRepublishTimer.restart();
+        }
+
+        // La fenêtre peut rester à une ancienne taille (le compositeur la
+        // renvoie juste après un changement : icône ajoutée, clé USB…) : le
+        // cadre était alors trop court et les dernières icônes en dehors. La
+        // bonne taille est redemandée, cinq fois au plus.
+        readonly property size wantedSize: Qt.size(root.baseWindowWidth,
+            root.baseWindowHeight)
+        property int sizeRetries: 0
+
+        onWantedSizeChanged: {
+            sizeRetries = 0;
+            sizeCheckTimer.restart();
+        }
+        onWidthChanged: sizeCheckTimer.restart()
+        onHeightChanged: sizeCheckTimer.restart()
+
+        function checkSize() {
+            if (!visible || sizeRetries >= 5
+                    || (Math.abs(width - wantedSize.width) < 1
+                        && Math.abs(height - wantedSize.height) < 1)) {
+                return;
+            }
+            sizeRetries += 1;
+            console.warn("macOS Dock: window is", width, "x", height,
+                "instead of", wantedSize.width, "x", wantedSize.height);
+            width = Qt.binding(function() { return root.baseWindowWidth; });
+            height = Qt.binding(function() { return root.baseWindowHeight; });
+            sizeCheckTimer.restart();
+        }
+
+        Timer {
+            id: sizeCheckTimer
+
+            interval: 250
+            onTriggered: baseWindow.checkSize()
         }
 
         Item {
@@ -5817,10 +5855,10 @@ PlasmoidItem {
     }
 
     // --- Fenêtres créées à la demande --------------------------------------------
-    // Siri IA et la capture d'écran ne sont construites qu'à leur première
-    // utilisation, puis conservées : tant qu'on ne s'en sert pas, elles
-    // n'occupent ni mémoire ni temps. Spotlight, lui, est préparé quelques
-    // secondes après le démarrage pour s'ouvrir sans attendre.
+    // Siri IA et la capture d'écran sont construites quand on s'en sert, puis
+    // détruites un moment après leur fermeture : leur mémoire est rendue.
+    // Spotlight, lui, est préparé quelques secondes après le démarrage et
+    // conservé pour s'ouvrir sans attendre.
     property var spotlightWindow: null
     property var screenshotWindow: null
     property var siriWindow: null
@@ -5842,9 +5880,48 @@ PlasmoidItem {
         }
     }
 
+    // Ce que la fenêtre de Siri IA détruite laisse à la suivante.
+    property var siriState: null
+
+    Timer {
+        interval: 10000
+        running: root.screenshotWindow !== null
+            && !root.screenshotWindow.visible && root.screenshotWindow.phase === 0
+        onTriggered: {
+            root.screenshotWindow.destroy();
+            root.screenshotWindow = null;
+            memoryTrimTimer.restart();
+        }
+    }
+
+    Timer {
+        interval: 60000
+        running: root.siriWindow !== null && root.siriWindow.releasable
+        onTriggered: {
+            root.siriState = root.siriWindow.saveState();
+            root.siriWindow.destroy();
+            root.siriWindow = null;
+            memoryTrimTimer.restart();
+        }
+    }
+
+    // La destruction est différée par Qt : la mémoire est rendue juste après.
+    Timer {
+        id: memoryTrimTimer
+
+        interval: 500
+        onTriggered: {
+            gc();
+            spotlightBackend.trimMemory();
+        }
+    }
+
     function openSiriWindow(freshConversation) {
         if (!siriWindow) {
             siriWindow = siriComponent.createObject(root);
+            if (siriWindow) {
+                siriWindow.restoreState(siriState);
+            }
         }
         if (siriWindow) {
             siriWindow.openSiri(freshConversation);
