@@ -635,10 +635,9 @@ PlasmoidItem {
         (singleSurface || overlayOpen || overlayCollapsing
             || startupBounceCount > 0) && dockWindowVisible
 
-    // Partie de la fenêtre du Dock qui prend la souris : le Dock seul au repos
-    // (le reste, transparent, laisse passer les clics), toute la fenêtre
-    // pendant le survol.
-    readonly property bool overlayInputFull: overlayOpen || overlayCollapsing
+    // Partie de la fenêtre du Dock qui prend la souris : au repos le Dock seul,
+    // pendant le survol aussi la hauteur des grandes icônes. Le reste,
+    // transparent, laisse passer les clics.
     // Calculée sur la taille réelle de la fenêtre, comme le dessin du Dock.
     readonly property rect restInputRect: Qt.rect(
         !isVertical ? (overlayWindow.width - baseWindowWidth) / 2
@@ -649,19 +648,58 @@ PlasmoidItem {
                 : overlayWindow.height - baseWindowHeight,
         baseWindowWidth, baseWindowHeight)
 
+    // Distance depuis le bord côté écran jusqu'au sommet des grandes icônes.
+    readonly property real openReach: Math.ceil(Math.max(baseSurfaceCrossLength,
+        crossMargin + indicatorSpace + maximumIconSize))
+    readonly property rect openInputRect: Qt.rect(
+        !isVertical || dockLocation === PlasmaCore.Types.LeftEdge
+            ? 0 : overlayWindow.width - openReach,
+        isVertical || dockLocation === PlasmaCore.Types.TopEdge
+            ? 0 : overlayWindow.height - openReach,
+        isVertical ? openReach : overlayWindow.width,
+        isVertical ? overlayWindow.height : openReach)
+    readonly property rect inputRect: overlayOpen ? openInputRect : restInputRect
+
     function applyInputRegions() {
         if (!singleSurface) {
             return;
         }
-        // Rectangle vide : toute la fenêtre.
-        windowActions.setInputRegion(overlayWindow,
-            overlayInputFull ? Qt.rect(0, 0, 0, 0) : restInputRect);
+        windowActions.setInputRegion(overlayWindow, inputRect);
         // Zone hors de la fenêtre : la fenêtre de base ne prend jamais la souris.
         windowActions.setInputRegion(baseWindow, Qt.rect(-2, -2, 1, 1));
     }
 
-    onOverlayInputFullChanged: applyInputRegions()
-    onRestInputRectChanged: applyInputRegions()
+    onInputRectChanged: applyInputRegions()
+
+    // Le Dock ne réagit au pointeur que lorsque celui-ci est réellement dessus
+    // (et sur les grandes icônes une fois le survol commencé), même si la
+    // fenêtre transparente autour reçoit la souris. Pendant qu'on fait glisser
+    // une icône ou un séparateur, il reste actif.
+    function updateOverlayHover() {
+        var position = overlayHover.point.position;
+        var inside = overlayHover.hovered && (taskDragActive
+            || separatorDragIndex >= 0
+            || overlayContent.pointerOnDock(position.x, position.y));
+        if (inside === overlayHovered) {
+            return;
+        }
+        overlayHovered = inside;
+        if (inside) {
+            revealDock();
+            notePointer(isVertical ? position.y : position.x,
+                position.x, position.y);
+            overlayCloseTimer.stop();
+            requestOverlayOpen();
+        } else {
+            scheduleOverlayClose();
+            scheduleDockHide();
+            noteZoomSuppressCheck();
+        }
+    }
+
+    onTaskDragActiveChanged: updateOverlayHover()
+    onSeparatorDragIndexChanged: updateOverlayHover()
+
     // Vrai une fois que la fenêtre agrandie a réellement affiché sa première
     // image. Jusque-là, la fenêtre au repos ne change rien : s'effacer plus tôt
     // faisait disparaître le Dock un instant au survol (clignotement).
@@ -6619,7 +6657,7 @@ PlasmoidItem {
                         + overlayBackgroundSurface.x,
                     root.dockWindowOrigin(overlayWindow).y
                         + overlayBackgroundSurface.y)
-                lightActive: overlayHover.hovered
+                lightActive: root.overlayHovered
                 lightIntensity: root.borderLightIntensity
                 lightX: root.pointerX - overlayBackgroundSurface.x
                 lightY: root.pointerY - overlayBackgroundSurface.y
@@ -6703,6 +6741,25 @@ PlasmoidItem {
                     - areaLength;
             }
 
+            // Fermé : le fond du Dock seulement, jusqu'au bord de l'écran.
+            // Agrandi : aussi la hauteur des grandes icônes.
+            function pointerOnDock(px, py) {
+                var frame = overlayBackgroundSurface;
+                var main = root.isVertical ? py : px;
+                var mainStart = root.isVertical ? frame.y : frame.x;
+                var mainLength = root.isVertical ? frame.height : frame.width;
+                if (main < mainStart || main > mainStart + mainLength) {
+                    return false;
+                }
+                var cross = root.isVertical ? px : py;
+                var atStart = root.dockLocation === PlasmaCore.Types.TopEdge
+                    || root.dockLocation === PlasmaCore.Types.LeftEdge;
+                var depth = atStart ? cross
+                    : (root.isVertical ? width : height) - cross;
+                return depth <= (root.overlayOpen ? root.openReach
+                    : root.baseSurfaceCrossLength - root.surfaceInset);
+            }
+
             function surfaceCrossStart(surfaceCrossLength) {
                 var crossLength = root.isVertical ? width : height;
                 if (!root.isVertical) {
@@ -6726,29 +6783,17 @@ PlasmoidItem {
             HoverHandler {
                 id: overlayHover
 
-                cursorShape: Qt.PointingHandCursor
+                cursorShape: root.overlayHovered
+                    ? Qt.PointingHandCursor : Qt.ArrowCursor
                 onPointChanged: {
-                    if (hovered) {
+                    root.updateOverlayHover();
+                    if (root.overlayHovered) {
                         root.notePointer(root.isVertical
                             ? point.position.y : point.position.x,
                             point.position.x, point.position.y);
                     }
                 }
-                onHoveredChanged: {
-                    root.overlayHovered = hovered;
-                    if (hovered) {
-                        root.revealDock();
-                        root.notePointer(root.isVertical
-                            ? point.position.y : point.position.x,
-                            point.position.x, point.position.y);
-                        overlayCloseTimer.stop();
-                        root.requestOverlayOpen();
-                    } else {
-                        root.scheduleOverlayClose();
-                        root.scheduleDockHide();
-                        root.noteZoomSuppressCheck();
-                    }
-                }
+                onHoveredChanged: root.updateOverlayHover()
             }
 
             TapHandler {
