@@ -92,7 +92,6 @@ sudo pacman -S --needed base-devel cmake gettext qt6-declarative qt6-shadertools
 git clone https://github.com/DomiLuebben/macOS-Dock-Plasmoid-Plasma-6.git
 cd macOS-Dock-Plasmoid-Plasma-6
 ./install.sh
-systemctl --user restart plasma-plasmashell.service
 ```
 
 The installation script first builds the small native QML module used for the
