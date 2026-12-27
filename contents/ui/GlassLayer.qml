@@ -4,8 +4,8 @@ import QtQuick
 // modules manquaient, seul le verre disparaîtrait.
 //
 // Deux façons de le dessiner :
-//  - GlassGpu : par la carte graphique, à chaque image affichée (temps réel).
-//    C'est le chemin normal.
+//  - GlassGpu : par la carte graphique (flou « optimisé », image figée tant
+//    que rien ne bouge). C'est le chemin normal.
 //  - GlassCpu : calcul par le processeur (module natif GlassPane), plus lent.
 //    Il ne sert que si le chemin GPU est inutilisable (par exemple le shader du
 //    Liquid Glass n'a pas été compilé par install.sh : qsb absent).
@@ -19,6 +19,8 @@ Item {
     property real originY: 0
     // Zone la plus grande que ce verre puisse couvrir (voir GlassGpu).
     property rect stableArea: Qt.rect(0, 0, 0, 0)
+    // Zone dans laquelle le verre se déplace (voir GlassGpu.grabArea).
+    property rect grabArea: Qt.rect(0, 0, 0, 0)
     // Réglages reçus de DockBackground (voir configure).
     property var cfg: ({})
     // Position du curseur sur le verre, en 0..1 (-1 : absent) : reflet de coin
@@ -73,6 +75,9 @@ Item {
             });
             item.stableArea = Qt.binding(function() {
                 return layer.stableArea;
+            });
+            item.grabArea = Qt.binding(function() {
+                return layer.grabArea;
             });
             item.active = Qt.binding(function() {
                 return layer.active;

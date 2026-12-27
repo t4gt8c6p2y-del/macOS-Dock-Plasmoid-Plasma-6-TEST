@@ -1495,7 +1495,6 @@ Window {
         // Secours si le verre de Réglages ne peut pas être chargé : un flou léger,
         // une seule fois.
         "blur": uiBlurPx,
-        "doubleBlur": false,
         "strength": 0,
         "ringWidth": 0,
         "ringStrength": 0,
@@ -1513,6 +1512,18 @@ Window {
         "underlay": Qt.rgba(0, 0, 0.004, 0.80)
     })
     readonly property var liveWindows: liveBackdrop ? backdropWindows : []
+    // Zones où le menu et la fenêtre de conversation changent de taille (la
+    // barre, elle, ne bouge pas) : leur image est prise une seule fois pour toute
+    // la zone, sans la reprendre à chaque résultat tapé (voir GlassGpu.grabArea).
+    readonly property rect panelStage: Qt.rect(
+        Math.round((width - panelWidth) / 2), stageTop + barHeight + stageGap,
+        panelWidth, panelMaxHeight)
+    readonly property rect compactStage: Qt.rect(
+        compactSurface.finalX
+            + Math.min(0, (compactSurface.finalWidth - barWidth) / 2),
+        compactSurface.finalY,
+        Math.max(barWidth, compactSurface.finalWidth),
+        Math.max(barHeight, compactSurface.finalHeight))
 
     // --- Interface ---------------------------------------------------------------------------
     Item {
@@ -2121,6 +2132,7 @@ Window {
                 windows: win.liveWindows
                 originX: panelSurface.x
                 originY: panelSurface.y
+                grabArea: win.panelStage
                 // Le reflet de coin suit le curseur (comme dans les widgets
                 // Liquid Glass).
                 mouseU: panelHover.hovered
@@ -2771,6 +2783,7 @@ Window {
                 windows: win.liveWindows
                 originX: compactSurface.x
                 originY: compactSurface.y
+                grabArea: win.compactStage
                 // Le reflet de coin suit le curseur, comme sur le menu.
                 mouseU: compactHover.hovered
                     ? Math.max(0, Math.min(1, compactHover.point.position.x

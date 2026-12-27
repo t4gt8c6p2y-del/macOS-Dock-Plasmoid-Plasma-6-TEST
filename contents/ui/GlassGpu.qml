@@ -3,16 +3,21 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Effects
 
-// Le verre du Dock calculé par la carte graphique, à chaque image affichée.
+// Le verre du Dock calculé par la carte graphique.
 //
 // Ce qui se trouve derrière le Dock est reconstitué dans une « scène » : le
 // fond d'écran à sa place sur l'écran, puis les fenêtres qui passent derrière,
-// capturées en direct (flux PipeWire, comme les aperçus des icônes). Cette
-// scène est floutée par MultiEffect ; pour le Liquid Glass, l'image floutée est
-// ensuite déformée sur les bords par un petit shader (glassrefract.frag.qsb,
-// compilé par install.sh). Il n'y a aucun aller-retour vers le processeur : une
-// fenêtre qui bouge derrière le Dock bouge dans le verre à l'image suivante.
-// Rien ne passe par KWin.
+// capturées par des flux PipeWire (comme les aperçus des icônes). Cette scène
+// est floutée par le flou « optimisé » (image réduite puis gaussien : shaders
+// fineblur et finetent) ; pour le Liquid Glass, l'image floutée est ensuite
+// déformée sur les bords par un petit shader (glassrefract.frag.qsb). Ces
+// shaders sont compilés par install.sh. Rien ne passe par KWin.
+//
+// Quand le flou est actif, l'image est FIGÉE : les captures ne tournent que le
+// temps de la prendre, puis sont fermées. Elle est reprise quand une fenêtre
+// derrière le verre apparaît, bouge, change de taille ou de place dans
+// l'empilement (et quand le fond d'écran change). Tant qu'une fenêtre bouge, le
+// verre la suit en direct. Une vidéo derrière reste en revanche immobile.
 Item {
     id: gpu
 
@@ -44,7 +49,8 @@ Item {
     // Faux quand la surface qui porte ce verre est cachée (par exemple la fenêtre
     // de conversation du Spotlight tant qu'on n'y est pas) : ses flux de capture
     // restent éteints. Chaque verre ouvre ses propres flux, un par fenêtre
-    // derrière lui, et chacun garde une image d'écran entier en mémoire.
+    // derrière lui, et chacun garde une image d'écran entier en mémoire : d'où
+    // l'image figée (voir plus bas).
     property bool active: true
     readonly property bool windowShown: active && Window.window !== null
         && Window.window !== undefined && Window.window.visible
@@ -82,18 +88,115 @@ Item {
     readonly property int fadeMs: cfg.fadeMs === undefined
         ? 160 : Number(cfg.fadeMs)
     readonly property bool glassReady: ready && windowShown
-        && (windowsReady || settleTimedOut)
+        && (windowsReady || settleTimedOut) && (!freezes || hasImage)
     onGlassReadyChanged: {
         if (glassReady) {
             settled = true;
         }
     }
     onWindowShownChanged: {
-        if (!windowShown) {
+        if (windowShown) {
+            refreshScene();
+        } else {
             settled = false;
             settleTimedOut = false;
             captureHeld = false;
+            freezeTimer.stop();
+            capturing = false;
+            freezing = false;
+            grabExpired = false;
+            hasImage = false;
         }
+    }
+
+    // --- L'image figée ------------------------------------------------------------
+    // Sans flou, pas d'image figée : le verre est clair, une vidéo arrêtée
+    // derrière lui se verrait comme un défaut.
+    readonly property bool freezes: blurOn || slab
+    // Les flux de capture sont ouverts (l'image est en train d'être reprise).
+    property bool capturing: false
+    // Une capture n'est pas arrivée à temps : on prend l'image sans elle.
+    property bool grabExpired: false
+    // Dernière prise en cours, avant de fermer les flux.
+    property bool freezing: false
+    // Une image a été prise depuis le dernier affichage.
+    property bool hasImage: false
+    property int freezeRetries: 0
+    // L'image suit la scène en direct.
+    readonly property bool grabbing: capturing && windowShown && ready
+        && (windowsReady || grabExpired)
+
+    // Tout ce qui change l'image : zone lue, fond d'écran et fenêtres qui la
+    // touchent (dans l'ordre d'empilement).
+    readonly property string sceneKey: {
+        var left = Math.round(grabX);
+        var top = Math.round(grabY);
+        var right = left + Math.round(grabWidth);
+        var bottom = top + Math.round(grabHeight);
+        var parts = [left, top, right, bottom, String(wallpaperInfo.source),
+            wallpaperInfo.fillMode, wallpaper.status, String(cfg.underlay)];
+        var list = windows || [];
+        for (var i = 0; i < list.length; ++i) {
+            var w = list[i];
+            if (w && w.w > 1 && w.h > 1 && w.x < right && w.x + w.w > left
+                    && w.y < bottom && w.y + w.h > top) {
+                parts.push(String(w.id), w.x, w.y, w.w, w.h);
+            }
+        }
+        return parts.join("|");
+    }
+    onSceneKeyChanged: refreshScene()
+    onFreezesChanged: refreshScene()
+    Component.onCompleted: refreshScene()
+
+    function refreshScene() {
+        if (!windowShown) {
+            return;
+        }
+        freezeTimer.stop();
+        freezing = false;
+        freezeRetries = 0;
+        grabExpired = false;
+        capturing = true;
+        if (grabbing) {
+            freezeTimer.restart();
+        }
+    }
+
+    onGrabbingChanged: {
+        if (grabbing) {
+            hasImage = true;
+            frozen.scheduleUpdate();
+            freezeTimer.restart();
+        } else {
+            freezeTimer.stop();
+        }
+    }
+
+    // Plus rien ne bouge : une dernière prise, puis les flux sont fermés.
+    Timer {
+        id: freezeTimer
+
+        interval: 500
+        onTriggered: {
+            if (!gpu.freezes || !gpu.grabbing) {
+                return;
+            }
+            // Une capture tarde encore : on lui laisse un peu de temps.
+            if (!gpu.windowsReady && gpu.freezeRetries < 4) {
+                ++gpu.freezeRetries;
+                freezeTimer.restart();
+                return;
+            }
+            gpu.freezing = true;
+            frozen.scheduleUpdate();
+        }
+    }
+
+    Timer {
+        interval: 1000
+        running: gpu.freezes && gpu.capturing && !gpu.grabbing
+        onTriggered: gpu.grabExpired = true
     }
     // Jamais tout à fait 0 : un élément transparent n'est plus dessiné, et la
     // scène des fenêtres ne se mettrait plus à jour.
@@ -140,13 +243,16 @@ Item {
     // menu d'applications du Spotlight.
     readonly property bool liquid: refraction && Boolean(cfg.liquid)
         && !liquidFailed
-    // Second flou posé sur le premier (le fond de la barre du Spotlight : il ne
-    // doit plus laisser deviner que des couleurs et des formes).
-    readonly property bool doubleBlur: refraction && Boolean(cfg.doubleBlur)
-        && blurAmount > 0.001
-    // Flou : 0..1 pour MultiEffect (1 = 64 pixels).
-    readonly property real blurAmount:
-        Math.min(1, Math.max(0, Number(cfg.blur || 0) / 64))
+    // Flou : rayon en pixels (l'écart type du gaussien en vaut la moitié).
+    readonly property real blurRadius:
+        Math.min(64, Math.max(0, Number(cfg.blur || 0)))
+    readonly property bool blurOn: blurRadius > 0.064 && !slab
+    readonly property real blurSigma: Math.max(0.35, blurRadius * 0.5)
+    // Réduction de l'image avant le flou, choisie pour que l'écart type y reste
+    // de 3 texels au plus.
+    readonly property int fineDiv: !blurOn || blurSigma <= 1.5 ? 1
+        : (blurSigma <= 6 ? 2 : (blurSigma <= 12 ? 4
+        : (blurSigma <= 24 ? 8 : 16)))
     readonly property real cornerRadius: Number(cfg.radius || 0)
     readonly property real thickness: Math.max(2, Number(cfg.thickness || 16))
     readonly property real lensStrength: Number(cfg.strength === undefined
@@ -161,7 +267,7 @@ Item {
     // Marge autour du Dock : le flou et la réfraction lisent au-delà des bords.
     // Le verre de Réglages lit jusqu'à une cinquantaine de pixels au-delà des bords.
     readonly property real pad: slab ? 56 : Math.min(220, Math.max(8,
-        Math.ceil(blurAmount * 64 * (doubleBlur ? 2.4 : 1.5)) + 8
+        Math.ceil(blurRadius * 1.5) + 8
         + (refraction && !liquid
             ? Math.ceil(thickness * lensStrength * 1.6) : 0)))
 
@@ -192,10 +298,33 @@ Item {
     readonly property real sceneLeft: stableScene ? sceneX - originX : -pad
     readonly property real sceneTop: stableScene ? sceneY - originY : -pad
 
-    // Image lue par les shaders du verre. Sans flou, c'est la scène elle-même :
-    // une passe et une texture de moins.
-    readonly property Item glassSource: doubleBlur ? blurredTwice
-        : (blurAmount > 0.001 ? blurred : sceneContent)
+    // Zone (écran) dans laquelle le verre se déplace ou change de taille
+    // (Spotlight), ou vide : l'image est prise une fois sur toute cette zone, et
+    // le verre y découpe sa partie, sans la reprendre à chaque étape.
+    property rect grabArea: Qt.rect(0, 0, 0, 0)
+    readonly property real grabSlack: 32
+    readonly property bool cropped: !stableScene && grabArea.width > 0
+        && originX >= grabArea.x - grabSlack
+        && originY >= grabArea.y - grabSlack
+        && originX + width <= grabArea.x + grabArea.width + grabSlack
+        && originY + height <= grabArea.y + grabArea.height + grabSlack
+    // Zone lue (écran) : la scène, ou la zone de déplacement avec ses marges.
+    readonly property real grabX: cropped
+        ? Math.round(grabArea.x - grabSlack - pad) : sceneX
+    readonly property real grabY: cropped
+        ? Math.round(grabArea.y - grabSlack - pad) : sceneY
+    readonly property real grabWidth: cropped
+        ? Math.ceil(grabArea.width + 2 * (grabSlack + pad)) : sceneWidth
+    readonly property real grabHeight: cropped
+        ? Math.ceil(grabArea.height + 2 * (grabSlack + pad)) : sceneHeight
+
+    // Image lue par les shaders du verre : la zone de la scène, floutée. Sans
+    // flou, c'est la scène elle-même.
+    readonly property Item glassSource: cropped ? croppedTex
+        : (!blurOn ? frozen : (fineDiv >= 4 ? upTex : vTex))
+    readonly property size fineSize: Qt.size(
+        Math.max(2, Math.ceil(grabWidth / fineDiv)),
+        Math.max(2, Math.ceil(grabHeight / fineDiv)))
 
     // --- La scène : le fond d'écran et les fenêtres ---------------------------
     // La scène doit rester « visible » pour Qt : un flux de capture PipeWire
@@ -207,17 +336,14 @@ Item {
 
         x: gpu.sceneLeft - 100000
         y: gpu.sceneTop
-        width: gpu.sceneWidth
-        height: gpu.sceneHeight
-        // MultiEffect exige une source « en couche » (layer).
-        layer.enabled: true
-        layer.smooth: true
+        width: gpu.grabWidth
+        height: gpu.grabHeight
 
         Image {
             id: wallpaper
 
-            x: -gpu.sceneX
-            y: -gpu.sceneY
+            x: -gpu.grabX
+            y: -gpu.grabY
             width: gpu.wallpaperInfo.width
             height: gpu.wallpaperInfo.height
             source: gpu.fileUrl(gpu.wallpaperInfo.source)
@@ -229,7 +355,7 @@ Item {
             sourceSize.height: gpu.wallpaperInfo.height
         }
 
-        // Les fenêtres, capturées en direct et posées à leur place réelle. Chargé
+        // Les fenêtres, capturées et posées à leur place réelle. Chargé
         // à part : si le module PipeWire manquait, le verre garderait le fond
         // d'écran seul.
         Loader {
@@ -242,13 +368,13 @@ Item {
                     return gpu.windows;
                 });
                 item.regionX = Qt.binding(function() {
-                    return gpu.sceneX;
+                    return gpu.grabX;
                 });
                 item.regionY = Qt.binding(function() {
-                    return gpu.sceneY;
+                    return gpu.grabY;
                 });
                 item.running = Qt.binding(function() {
-                    return gpu.windowShown;
+                    return gpu.windowShown && (!gpu.freezes || gpu.capturing);
                 });
             }
         }
@@ -268,8 +394,8 @@ Item {
 
         x: gpu.sceneLeft
         y: gpu.sceneTop
-        width: sceneContent.width
-        height: sceneContent.height
+        width: gpu.sceneWidth
+        height: gpu.sceneHeight
         layer.enabled: !gpu.refraction
         visible: false
 
@@ -283,44 +409,165 @@ Item {
         }
     }
 
-    // --- Le flou ----------------------------------------------------------------
-    // Sans Liquid Glass, c'est aussi la forme finale (masque arrondi). Avec le
-    // Liquid Glass, il alimente le shader et n'est pas affiché lui-même.
-    MultiEffect {
-        id: blurred
+    // La scène dans une texture : c'est elle qui reste quand les flux sont
+    // fermés. Les mipmaps servent à la réduire sans crénelage.
+    ShaderEffectSource {
+        id: frozen
 
-        x: gpu.sceneLeft
-        y: gpu.sceneTop
         width: sceneContent.width
         height: sceneContent.height
-        source: sceneContent
-        autoPaddingEnabled: false
-        blurEnabled: gpu.blurAmount > 0.001 && !gpu.slab
-        blur: gpu.blurAmount
-        blurMax: 64
-        maskEnabled: !gpu.refraction
-        maskSource: gpu.refraction ? null : maskItem
-        maskThresholdMin: 0.5
-        maskSpreadAtMin: 1.0
-        layer.enabled: gpu.refraction && !gpu.slab && gpu.blurAmount > 0.001
-        visible: !gpu.refraction
+        sourceItem: sceneContent
+        hideSource: true
+        live: !gpu.freezes || (gpu.grabbing && !gpu.freezing)
+        mipmap: true
+        smooth: true
+        // Transparente et non « invisible » : voir les textures du flou.
+        opacity: 0
+        onScheduledUpdateCompleted: {
+            if (gpu.freezing) {
+                gpu.capturing = false;
+                gpu.freezing = false;
+            }
+        }
     }
 
-    // Second flou, appliqué à l'image déjà floutée.
-    MultiEffect {
-        id: blurredTwice
+    // --- Le flou « optimisé » ------------------------------------------------------
+    // Réduction, gaussien horizontal, gaussien vertical, puis (réduction de 4x et
+    // plus) un agrandissement doux. Les textures sont petites, et rien n'est
+    // recalculé tant que l'image ne change pas. Elles sont transparentes
+    // (opacity: 0) et non « visible: false » : Qt tient alors leurs réglages à
+    // jour, et elles ne sont calculées que si le verre les lit.
+    ShaderEffect {
+        id: fineDown
 
-        x: gpu.sceneLeft
-        y: gpu.sceneTop
         width: sceneContent.width
         height: sceneContent.height
-        source: gpu.doubleBlur ? blurred : null
-        autoPaddingEnabled: false
-        blurEnabled: gpu.doubleBlur
-        blur: gpu.blurAmount
-        blurMax: 64
-        layer.enabled: gpu.doubleBlur
         visible: false
+        property var source: frozen
+    }
+    ShaderEffectSource {
+        id: downTex
+
+        width: sceneContent.width
+        height: sceneContent.height
+        sourceItem: gpu.blurOn ? fineDown : null
+        textureSize: gpu.fineSize
+        smooth: true
+        opacity: 0
+    }
+    ShaderEffect {
+        id: fineH
+
+        width: sceneContent.width
+        height: sceneContent.height
+        visible: false
+        property var source: downTex
+        property real sigma: gpu.blurSigma / gpu.fineDiv
+        property vector2d texelStep: Qt.vector2d(1 / gpu.fineSize.width, 0)
+        fragmentShader: Qt.resolvedUrl("effects/fineblur.frag.qsb")
+        onStatusChanged: gpu.checkBlurShader(status, log)
+    }
+    ShaderEffectSource {
+        id: hTex
+
+        width: sceneContent.width
+        height: sceneContent.height
+        sourceItem: gpu.blurOn ? fineH : null
+        textureSize: gpu.fineSize
+        smooth: true
+        opacity: 0
+    }
+    ShaderEffect {
+        id: fineV
+
+        width: sceneContent.width
+        height: sceneContent.height
+        visible: false
+        property var source: hTex
+        property real sigma: gpu.blurSigma / gpu.fineDiv
+        property vector2d texelStep: Qt.vector2d(0, 1 / gpu.fineSize.height)
+        fragmentShader: Qt.resolvedUrl("effects/fineblur.frag.qsb")
+        onStatusChanged: gpu.checkBlurShader(status, log)
+    }
+    ShaderEffectSource {
+        id: vTex
+
+        width: sceneContent.width
+        height: sceneContent.height
+        sourceItem: gpu.blurOn ? fineV : null
+        textureSize: gpu.fineSize
+        smooth: true
+        opacity: 0
+    }
+    ShaderEffect {
+        id: fineUp
+
+        width: sceneContent.width
+        height: sceneContent.height
+        visible: false
+        property var source: vTex
+        property vector2d halfTexel: Qt.vector2d(0.5 / gpu.fineSize.width,
+            0.5 / gpu.fineSize.height)
+        fragmentShader: Qt.resolvedUrl("effects/finetent.frag.qsb")
+        onStatusChanged: gpu.checkBlurShader(status, log)
+    }
+    ShaderEffectSource {
+        id: upTex
+
+        width: sceneContent.width
+        height: sceneContent.height
+        sourceItem: gpu.blurOn && gpu.fineDiv >= 4 ? fineUp : null
+        textureSize: Qt.size(2 * gpu.fineSize.width, 2 * gpu.fineSize.height)
+        smooth: true
+        opacity: 0
+    }
+    // Zone lue plus grande que la scène : on y découpe la partie du verre.
+    ShaderEffectSource {
+        id: croppedTex
+
+        // Résolution de l'image découpée, par rapport à l'écran.
+        readonly property real ratio: !gpu.blurOn ? 1
+            : (gpu.fineDiv >= 4 ? 2 : 1) / gpu.fineDiv
+
+        width: sceneContent.width
+        height: sceneContent.height
+        sourceItem: !gpu.cropped ? null : (!gpu.blurOn ? fineDown
+            : (gpu.fineDiv >= 4 ? fineUp : fineV))
+        sourceRect: Qt.rect(gpu.sceneX - gpu.grabX, gpu.sceneY - gpu.grabY,
+            gpu.sceneWidth, gpu.sceneHeight)
+        // Par pas de 16 pixels : la texture n'est pas réallouée à chaque image
+        // quand le menu change de hauteur.
+        textureSize: Qt.size(16 * Math.ceil(gpu.sceneWidth * ratio / 16),
+            16 * Math.ceil(gpu.sceneHeight * ratio / 16))
+        smooth: true
+        opacity: 0
+    }
+
+    // Shader du flou absent (install.sh n'a pas pu le compiler) : chemin de
+    // secours par le processeur, comme pour le shader du Liquid Glass.
+    function checkBlurShader(status, log) {
+        if (status === ShaderEffect.Error) {
+            console.warn("macOS Dock: blur shader unavailable:", log);
+            shaderFailed = true;
+        }
+    }
+
+    // Sans Liquid Glass : l'image floutée aux coins arrondis est la forme finale.
+    Loader {
+        active: !gpu.refraction
+
+        sourceComponent: MultiEffect {
+            x: gpu.sceneLeft
+            y: gpu.sceneTop
+            width: gpu.sceneWidth
+            height: gpu.sceneHeight
+            source: gpu.glassSource
+            autoPaddingEnabled: false
+            maskEnabled: true
+            maskSource: maskItem
+            maskThresholdMin: 0.5
+            maskSpreadAtMin: 1.0
+        }
     }
 
     // --- Le Liquid Glass ----------------------------------------------------------
@@ -332,8 +579,8 @@ Item {
         sourceComponent: ShaderEffect {
             x: gpu.sceneLeft
             y: gpu.sceneTop
-            width: sceneContent.width
-            height: sceneContent.height
+            width: gpu.sceneWidth
+            height: gpu.sceneHeight
 
             property var source: gpu.glassSource
             property vector2d regionSize: Qt.vector2d(width, height)
@@ -380,27 +627,16 @@ Item {
         active: gpu.slab
 
         sourceComponent: Item {
-            // La scène (fond d'écran + fenêtres), avec des mipmaps : le shader
-            // les lit pour flouter.
-            ShaderEffectSource {
-                id: slabScene
-
-                sourceItem: sceneContent
-                hideSource: false
-                live: true
-                mipmap: true
-                smooth: true
-                visible: false
-            }
-
             GlassSlab {
                 anchors.fill: parent
                 glass: true
                 shaderUrl: gpu.slabShader
                 dark: true
-                src: slabScene
+                // La scène (fond d'écran + fenêtres), avec des mipmaps : le
+                // shader les lit pour flouter.
+                src: frozen
                 srcSize: Qt.size(sceneContent.width, sceneContent.height)
-                origin: Qt.point(-gpu.sceneLeft, -gpu.sceneTop)
+                origin: Qt.point(gpu.originX - gpu.grabX, gpu.originY - gpu.grabY)
                 cornerR: gpu.cornerRadius
                 thickness: 18
                 strengthMul: 1.1
@@ -442,8 +678,8 @@ Item {
         sourceComponent: ShaderEffect {
             x: gpu.sceneLeft
             y: gpu.sceneTop
-            width: sceneContent.width
-            height: sceneContent.height
+            width: gpu.sceneWidth
+            height: gpu.sceneHeight
 
             property var source: gpu.glassSource
             property vector2d regionSize: Qt.vector2d(width, height)

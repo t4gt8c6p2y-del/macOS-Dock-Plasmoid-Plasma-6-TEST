@@ -26,6 +26,8 @@ case "$LOCALE_NAME" in
         MSG_WINRULE='==> Siri KI: Fensterposition und -größe werden gemerkt (KWin-Fensterregel) ...'
         MSG_AVOIDDOCK='==> Fenster bleiben über dem Dock (KWin-Skript; maximierte und Vollbildfenster werden nie angefasst) ...'
         MSG_AVOIDDOCK_DONE='    Abschalten: Dock-Einstellungen > Fensterverhalten > „Fenster können nicht unter das Dock“.'
+        MSG_RESTART='==> Starte den Plasma-Desktop neu, um den Dock neu zu laden ...'
+        MSG_RESTART_FAILED='HINWEIS: Neustart fehlgeschlagen. Melde dich ab und wieder an.'
         ;;
     fr*)
         MSG_NO_KPACKAGE='ERREUR : kpackagetool6 est introuvable. KDE Plasma 6 est requis.'
@@ -46,6 +48,8 @@ case "$LOCALE_NAME" in
         MSG_WINRULE='==> Siri IA : mémorisation de la position et de la taille de la fenêtre (règle de fenêtre KWin)...'
         MSG_AVOIDDOCK='==> Les fenêtres restent au-dessus du Dock (script KWin ; les fenêtres maximisées et en plein écran ne sont jamais touchées)...'
         MSG_AVOIDDOCK_DONE='    Pour le désactiver : réglages du Dock > Comportement des fenêtres > « Les fenêtres ne passent pas sous le Dock ».'
+        MSG_RESTART='==> Redémarrage du bureau Plasma pour recharger le Dock...'
+        MSG_RESTART_FAILED='INFO : le redémarrage a échoué. Déconnectez-vous puis reconnectez-vous.'
         ;;
     *)
         MSG_NO_KPACKAGE='ERROR: kpackagetool6 was not found. KDE Plasma 6 is required.'
@@ -66,6 +70,8 @@ case "$LOCALE_NAME" in
         MSG_WINRULE='==> Siri AI: remembering the window position and size (KWin window rule)...'
         MSG_AVOIDDOCK='==> Windows stay above the Dock (KWin script; maximized and fullscreen windows are never touched)...'
         MSG_AVOIDDOCK_DONE='    To turn it off: Dock settings > Window behavior > "Windows cannot go under the Dock".'
+        MSG_RESTART='==> Restarting the Plasma desktop to reload the Dock...'
+        MSG_RESTART_FAILED='NOTE: the restart failed. Log out and back in.'
         ;;
 esac
 
@@ -119,7 +125,8 @@ for candidate in qsb qsb6 qsb-qt6 /usr/lib/qt6/bin/qsb /usr/lib64/qt6/bin/qsb \
 done
 # glassrefract : verre du Dock, de la barre et de la fenêtre de conversation ;
 # glassliquid : Liquid Glass du menu d'applications du Spotlight.
-for SHADER_NAME in glassrefract glassliquid; do
+# fineblur, finetent : flou « optimisé » du verre.
+for SHADER_NAME in glassrefract glassliquid fineblur finetent; do
     SHADER_OUT="$SCRIPT_DIR/contents/ui/effects/$SHADER_NAME.frag.qsb"
     rm -f -- "$SHADER_OUT"
     if [[ -z "$QSB_BIN" ]]; then
@@ -263,6 +270,14 @@ if [[ -d "$AVOID_SRC" ]] && command -v kwriteconfig6 >/dev/null 2>&1; then
             org.kde.kwin.Scripting.start >/dev/null 2>&1 || true
     fi
     printf '%s\n' "$MSG_AVOIDDOCK_DONE"
+fi
+
+# Recharger tout de suite : plasmashell garde l'ancien code en mémoire tant
+# qu'il n'est pas redémarré.
+if command -v systemctl >/dev/null 2>&1; then
+    printf '%s\n' "$MSG_RESTART"
+    systemctl --user restart plasma-plasmashell \
+        || printf '%s\n' "$MSG_RESTART_FAILED" >&2
 fi
 
 case "${1:-}" in

@@ -1189,7 +1189,9 @@ KCM.SimpleKCM {
                         Layout.preferredWidth: configPage.sliderWidth
                         from: 0
                         to: 1
-                        stepSize: 0.02
+                        // Un cran = 1 px (la valeur enregistrée va de 0 à 1 pour 60 px).
+                        stepSize: 1 / 60
+                        snapMode: QQC2.Slider.SnapAlways
                         live: true
                     }
 
@@ -1199,8 +1201,8 @@ KCM.SimpleKCM {
                         Layout.minimumWidth: configPage.valueLabelWidth
                         Layout.preferredWidth: configPage.valueLabelWidth
                         horizontalAlignment: Text.AlignRight
-                        text: wallpaperBlurSlider.value > 0.001
-                            ? Math.round(wallpaperBlurSlider.value * 100) + "%"
+                        text: Math.round(wallpaperBlurSlider.value * 60) > 0
+                            ? Math.round(wallpaperBlurSlider.value * 60) + i18n(" px")
                             : i18n("Off")
                     }
                 }
@@ -1209,7 +1211,7 @@ KCM.SimpleKCM {
                     Layout.fillWidth: true
                     Layout.maximumWidth: Kirigami.Units.gridUnit * 25
                     wrapMode: Text.WordWrap
-                    text: i18n("Blurs what is behind the Dock (the wallpaper and, in real time, the windows that pass behind it); the higher the value, the blurrier. 0 % turns the blur off. The Dock draws this itself: KWin is not used.")
+                    text: i18n("Blurs what is behind the Dock (the wallpaper and the windows); the higher the value, the blurrier. 0 px turns the blur off. To save memory and power, the blurred image stays still until a window moves. The Dock draws this itself: KWin is not used.")
                     opacity: 0.78
                 }
 
@@ -1361,15 +1363,15 @@ KCM.SimpleKCM {
                 QQC2.CheckBox {
                     id: liveBackdropCheckBox
 
-                    Kirigami.FormData.label: i18n("Live background:")
-                    text: i18n("Show the windows behind the Dock through the glass, in real time")
+                    Kirigami.FormData.label: i18n("Windows in the glass:")
+                    text: i18n("Show the windows behind the Dock through the glass")
                 }
 
                 QQC2.Label {
                     Layout.fillWidth: true
                     Layout.maximumWidth: Kirigami.Units.gridUnit * 25
                     wrapMode: Text.WordWrap
-                    text: i18n("Applies to the background blur and to Liquid Glass. The windows are captured through PipeWire, like the window previews (Wayland only), so moving a window behind the Dock is visible through the glass. Untick it to show only the wallpaper.")
+                    text: i18n("Applies to the background blur and to Liquid Glass. The windows are captured through PipeWire, like the window previews (Wayland only). The image is taken again when a window moves; with blur on, a video behind the Dock stays still. Untick it to show only the wallpaper.")
                     opacity: 0.78
                 }
 
@@ -2274,7 +2276,7 @@ KCM.SimpleKCM {
                 QQC2.CheckBox {
                     id: spotlightLiveBackdropCheck
 
-                    Kirigami.FormData.label: i18n("Live background:")
+                    Kirigami.FormData.label: i18n("Windows in the glass:")
                     text: i18n("Show the windows behind the Spotlight through the glass and the border")
                 }
 

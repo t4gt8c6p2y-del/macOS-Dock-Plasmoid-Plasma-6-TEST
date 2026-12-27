@@ -934,8 +934,8 @@ msgid "Bend what is behind the Dock at its edges, like glass"
 msgstr "Das, was hinter dem Dock liegt, an seinen Rändern wie Glas verzerren"
 
 #: contents/ui/ConfigGeneral.qml
-msgid "Blurs what is behind the Dock (the wallpaper and, in real time, the windows that pass behind it); the higher the value, the blurrier. 0 % turns the blur off. The Dock draws this itself: KWin is not used."
-msgstr "Verwischt, was hinter dem Dock liegt (den Hintergrund und in Echtzeit die Fenster, die dahinter vorbeiziehen): je höher der Wert, desto unschärfer. 0 % schaltet die Unschärfe aus. Das Dock zeichnet sie selbst, KWin wird nicht verwendet."
+msgid "Blurs what is behind the Dock (the wallpaper and the windows); the higher the value, the blurrier. 0 px turns the blur off. To save memory and power, the blurred image stays still until a window moves. The Dock draws this itself: KWin is not used."
+msgstr "Verwischt, was hinter dem Dock liegt (den Hintergrund und die Fenster): je höher der Wert, desto unschärfer. 0 px schaltet die Unschärfe aus. Um Speicher und Energie zu sparen, bleibt das unscharfe Bild stehen, bis sich ein Fenster bewegt. Das Dock zeichnet sie selbst, KWin wird nicht verwendet."
 
 #: contents/ui/ConfigGeneral.qml
 msgid "Detected wallpaper:"
@@ -962,16 +962,16 @@ msgid "Wallpaper found but unreadable: %1"
 msgstr "Hintergrund gefunden, aber nicht lesbar: %1"
 
 #: contents/ui/ConfigGeneral.qml
-msgid "Live background:"
-msgstr "Live-Hintergrund:"
+msgid "Windows in the glass:"
+msgstr "Fenster im Glas:"
 
 #: contents/ui/ConfigGeneral.qml
-msgid "Show the windows behind the Dock through the glass, in real time"
-msgstr "Fenster hinter dem Dock in Echtzeit durch das Glas zeigen"
+msgid "Show the windows behind the Dock through the glass"
+msgstr "Fenster hinter dem Dock durch das Glas zeigen"
 
 #: contents/ui/ConfigGeneral.qml
-msgid "Applies to the background blur and to Liquid Glass. The windows are captured through PipeWire, like the window previews (Wayland only), so moving a window behind the Dock is visible through the glass. Untick it to show only the wallpaper."
-msgstr "Gilt für die Hintergrundunschärfe und für Liquid Glass. Die Fenster werden wie die Fenstervorschauen über PipeWire erfasst (nur Wayland); ein Fenster hinter dem Dock zu verschieben ist also durch das Glas sichtbar. Abwählen, um nur den Hintergrund zu zeigen."
+msgid "Applies to the background blur and to Liquid Glass. The windows are captured through PipeWire, like the window previews (Wayland only). The image is taken again when a window moves; with blur on, a video behind the Dock stays still. Untick it to show only the wallpaper."
+msgstr "Gilt für die Hintergrundunschärfe und für Liquid Glass. Die Fenster werden wie die Fenstervorschauen über PipeWire erfasst (nur Wayland). Das Bild wird neu aufgenommen, wenn sich ein Fenster bewegt; mit Unschärfe bleibt ein Video hinter dem Dock stehen. Abwählen, um nur den Hintergrund zu zeigen."
 
 #: contents/ui/ConfigGeneral.qml
 msgid "Downloads folder icon:"

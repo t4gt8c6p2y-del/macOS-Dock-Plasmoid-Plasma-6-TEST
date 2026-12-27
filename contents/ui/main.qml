@@ -167,8 +167,8 @@ PlasmoidItem {
         Plasmoid.configuration.menuItemRadiusSame !== true
             ? Math.round(boundedNumber(Plasmoid.configuration.menuItemCornerRadius, 10, 0, 20))
             : menuCornerRadius
-    // Curseur de flou 2 % .. 100 % -> rayon de 1 à 60 pixels.
-    readonly property real glassBlurRadius: wallpaperBlur * 60
+    // Flou réglé en pixels (1 à 60) ; la valeur enregistrée va de 0 à 1.
+    readonly property real glassBlurRadius: Math.round(wallpaperBlur * 60)
     readonly property real glassThickness: boundedNumber(
         Plasmoid.configuration.glassThickness, 16, 4, 60)
     readonly property real glassStrength: boundedNumber(
