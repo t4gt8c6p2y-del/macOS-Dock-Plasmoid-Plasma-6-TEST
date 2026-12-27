@@ -623,9 +623,45 @@ PlasmoidItem {
     // met environ 11 / omega secondes à se poser, plus une petite marge.
     readonly property int overlayCollapseDuration:
         Math.round(11000 / Math.min(magnificationSpring, 18)) + 80
+    // Une seule fenêtre (la fenêtre « agrandie ») dessine le Dock, au repos
+    // comme au survol : plus de relais entre deux fenêtres quand le pointeur
+    // arrive (le Dock clignotait avant de grandir), et une seule chaîne de
+    // verre en mémoire. La fenêtre de base reste affichée, vide et sans souris :
+    // elle sert de cible à l'animation de réduction. Repli sur les deux
+    // fenêtres si le module natif est ancien (install.sh non relancé).
+    readonly property bool singleSurface:
+        typeof windowActions.setInputRegion === "function"
     readonly property bool overlayVisible:
-        (overlayOpen || overlayCollapsing || startupBounceCount > 0)
-            && dockWindowVisible
+        (singleSurface || overlayOpen || overlayCollapsing
+            || startupBounceCount > 0) && dockWindowVisible
+
+    // Partie de la fenêtre du Dock qui prend la souris : le Dock seul au repos
+    // (le reste, transparent, laisse passer les clics), toute la fenêtre
+    // pendant le survol.
+    readonly property bool overlayInputFull: overlayOpen || overlayCollapsing
+    // Calculée sur la taille réelle de la fenêtre, comme le dessin du Dock.
+    readonly property rect restInputRect: Qt.rect(
+        !isVertical ? (overlayWindow.width - baseWindowWidth) / 2
+            : dockLocation === PlasmaCore.Types.LeftEdge ? 0
+                : overlayWindow.width - baseWindowWidth,
+        isVertical ? (overlayWindow.height - baseWindowHeight) / 2
+            : dockLocation === PlasmaCore.Types.TopEdge ? 0
+                : overlayWindow.height - baseWindowHeight,
+        baseWindowWidth, baseWindowHeight)
+
+    function applyInputRegions() {
+        if (!singleSurface) {
+            return;
+        }
+        // Rectangle vide : toute la fenêtre.
+        windowActions.setInputRegion(overlayWindow,
+            overlayInputFull ? Qt.rect(0, 0, 0, 0) : restInputRect);
+        // Zone hors de la fenêtre : la fenêtre de base ne prend jamais la souris.
+        windowActions.setInputRegion(baseWindow, Qt.rect(-2, -2, 1, 1));
+    }
+
+    onOverlayInputFullChanged: applyInputRegions()
+    onRestInputRectChanged: applyInputRegions()
     // Vrai une fois que la fenêtre agrandie a réellement affiché sa première
     // image. Jusque-là, la fenêtre au repos ne change rien : s'effacer plus tôt
     // faisait disparaître le Dock un instant au survol (clignotement).
@@ -634,7 +670,10 @@ PlasmoidItem {
     // et sa bordure, et ne montre plus que son verre (voir
     // DockBackground.coveredByOverlay).
     readonly property bool overlayShown: overlayVisible && overlayPresented
-    onOverlayPresentedChanged: updateOverlayZoomReady()
+    onOverlayPresentedChanged: {
+        applyInputRegions();
+        updateOverlayZoomReady();
+    }
 
     // Écouté seulement entre l'ouverture et la première image affichée.
     Connections {
@@ -642,6 +681,8 @@ PlasmoidItem {
             ? overlayWindow : null
 
         function onFrameSwapped() {
+            var ratio = windowActions.devicePixelRatio(overlayWindow);
+            root.dockPixelRatio = ratio > 0 ? ratio : 1.0;
             root.overlayPresented = root.overlayVisible;
         }
     }
@@ -5386,6 +5427,8 @@ PlasmoidItem {
         onVisibleChanged: {
             if (!visible) {
                 root.baseHovered = false;
+            } else {
+                Qt.callLater(root.applyInputRegions);
             }
             sizeRetries = 0;
             sizeCheckTimer.restart();
@@ -5444,8 +5487,11 @@ PlasmoidItem {
                 borderStrength: root.borderStrength
                 borderWidth: root.borderWidth
                 colorFromWallpaper: root.borderColorFromWallpaper
-                lightIntensity: root.borderLightIntensity
-                glassEnabled: root.glassEnabled
+                lightIntensity: root.singleSurface
+                    ? 0 : root.borderLightIntensity
+                // En mode une seule fenêtre, ce fond n'est jamais montré : il ne
+                // sert qu'à lire les couleurs de la bordure.
+                glassEnabled: !root.singleSurface && root.glassEnabled
                 backdropWindows: root.backdropWindows
                 liveBackdrop: root.liveBackdrop
                 glassBlur: root.glassBlurRadius
@@ -5457,8 +5503,8 @@ PlasmoidItem {
                 glassRim: root.glassRim
                 // Effacé (mais toujours dessiné) dès que le fond de la fenêtre
                 // agrandie est prêt à le remplacer.
-                externalOpacity: root.overlayShown
-                    && overlayBackgroundSurface.glassHandoffReady ? 0.01 : 1.0
+                externalOpacity: root.singleSurface ? 0.0 : (root.overlayShown
+                    && overlayBackgroundSurface.glassHandoffReady ? 0.01 : 1.0)
                 // En attendant, la fenêtre agrandie dessine déjà la teinte et
                 // la bordure ; ce fond-ci ne montre plus que son verre.
                 coveredByOverlay: root.overlayShown
@@ -5484,7 +5530,7 @@ PlasmoidItem {
                 id: baseContentLayer
 
                 anchors.fill: parent
-                opacity: root.overlayShown ? 0.0 : 1.0
+                opacity: root.singleSurface || root.overlayShown ? 0.0 : 1.0
 
                 FolderDropTarget {
                     anchors.fill: parent
@@ -5620,7 +5666,8 @@ PlasmoidItem {
                 Repeater {
                     id: baseRepeater
 
-                    model: tasksModel
+                    // Aucune icône à créer dans la fenêtre vide.
+                    model: root.singleSurface ? null : tasksModel
 
                     delegate: TaskDelegate {
                         displayScale: 1.0
@@ -5640,7 +5687,7 @@ PlasmoidItem {
                 }
 
                 Repeater {
-                    model: root.folderItemCount
+                    model: root.singleSurface ? 0 : root.folderItemCount
 
                     delegate: UtilityDelegate {
                         required property int index
@@ -5660,7 +5707,8 @@ PlasmoidItem {
                 }
 
                 Repeater {
-                    model: root.showRemovableVolumes ? removableVolumesModel : 0
+                    model: root.showRemovableVolumes && !root.singleSurface
+                        ? removableVolumesModel : 0
 
                     delegate: RemovableVolumeDelegate {
                         required property int index
@@ -6244,9 +6292,53 @@ PlasmoidItem {
         onVisibleChanged: {
             if (!visible) {
                 root.overlayHovered = false;
+            } else {
+                // Affichée dès le départ : la minuterie de secours doit tourner
+                // même si overlayVisible n'a pas « changé ».
+                if (!root.overlayPresented) {
+                    overlayPresentTimer.restart();
+                }
+                Qt.callLater(root.applyInputRegions);
             }
+            sizeRetries = 0;
+            overlaySizeCheckTimer.restart();
             root.republishTaskGeometry();
             geometryRepublishTimer.restart();
+        }
+
+        // Comme pour la fenêtre de base : affichée en permanence, elle peut
+        // rester à une ancienne taille après un changement. La bonne taille est
+        // alors redemandée, cinq fois au plus.
+        readonly property size wantedSize: Qt.size(root.overlayWindowWidth,
+            root.overlayWindowHeight)
+        property int sizeRetries: 0
+
+        onWantedSizeChanged: {
+            sizeRetries = 0;
+            overlaySizeCheckTimer.restart();
+        }
+        onWidthChanged: overlaySizeCheckTimer.restart()
+        onHeightChanged: overlaySizeCheckTimer.restart()
+
+        function checkSize() {
+            if (!visible || sizeRetries >= 5
+                    || (Math.abs(width - wantedSize.width) < 1
+                        && Math.abs(height - wantedSize.height) < 1)) {
+                return;
+            }
+            sizeRetries += 1;
+            console.warn("macOS Dock: window is", width, "x", height,
+                "instead of", wantedSize.width, "x", wantedSize.height);
+            width = Qt.binding(function() { return root.overlayWindowWidth; });
+            height = Qt.binding(function() { return root.overlayWindowHeight; });
+            overlaySizeCheckTimer.restart();
+        }
+
+        Timer {
+            id: overlaySizeCheckTimer
+
+            interval: 250
+            onTriggered: overlayWindow.checkSize()
         }
 
         Item {
@@ -6486,7 +6578,8 @@ PlasmoidItem {
                 // icônes agrandies ; seul le verre attend d'être prêt, et la
                 // fenêtre de base, dessous, garde le sien jusque-là (voir
                 // DockBackground et coveredByOverlay).
-                glassFadeMs: 0
+                // Seule fenêtre : même fondu qu'avant à l'apparition du Dock.
+                glassFadeMs: root.singleSurface ? 100 : 0
                 borderStrength: root.borderStrength
                 borderWidth: root.borderWidth
                 colorFromWallpaper: root.borderColorFromWallpaper

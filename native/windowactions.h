@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QObject>
+#include <QRectF>
 #include <QString>
 #include <QUrl>
 
@@ -54,6 +55,10 @@ public:
      * fractional scaling. Returns 1 when the object is not a window.
      */
     Q_INVOKABLE qreal devicePixelRatio(QObject *window) const;
+
+    // Limite la souris à une zone de la fenêtre (région d'entrée Wayland) ;
+    // rectangle vide : toute la fenêtre.
+    Q_INVOKABLE void setInputRegion(QObject *window, const QRectF &rect) const;
 
 Q_SIGNALS:
     void interactiveForceQuitAvailableChanged();

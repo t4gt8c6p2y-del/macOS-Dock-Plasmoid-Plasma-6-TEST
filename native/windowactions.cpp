@@ -12,6 +12,8 @@
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QMetaObject>
+#include <QRectF>
+#include <QRegion>
 #include <QStringList>
 #include <QWindow>
 #include <QVariant>
@@ -276,4 +278,18 @@ qreal WindowActions::devicePixelRatio(QObject *window) const
 {
     const auto *target = qobject_cast<QWindow *>(window);
     return target ? target->devicePixelRatio() : 1.0;
+}
+
+void WindowActions::setInputRegion(QObject *window, const QRectF &rect) const
+{
+    auto *target = qobject_cast<QWindow *>(window);
+    if (!target) {
+        return;
+    }
+    // Remise à zéro d'abord : la zone est ainsi bien renvoyée après que la
+    // fenêtre a été cachée puis recréée.
+    target->setMask(QRegion());
+    if (!rect.isEmpty()) {
+        target->setMask(QRegion(rect.toAlignedRect()));
+    }
 }
