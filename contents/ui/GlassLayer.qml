@@ -27,6 +27,8 @@ Item {
     // du Liquid Glass du menu d'applications du Spotlight (chemin GPU seulement).
     property real mouseU: -1
     property real mouseV: -1
+    // Rayon des coins pendant une animation (-1 : celui de cfg), chemin GPU.
+    property real radiusOverride: -1
     // Faux : le verre n'ouvre aucune capture de fenêtre (surface cachée).
     property bool active: true
     // Vrai quand le chemin GPU est inutilisable : on passe au processeur.
@@ -87,6 +89,9 @@ Item {
             });
             item.mouseV = Qt.binding(function() {
                 return layer.mouseV;
+            });
+            item.radiusOverride = Qt.binding(function() {
+                return layer.radiusOverride;
             });
         }
         onStatusChanged: {

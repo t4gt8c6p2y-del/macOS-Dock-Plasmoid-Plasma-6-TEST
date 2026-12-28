@@ -17,6 +17,7 @@
 #include <QStringList>
 #include <QWindow>
 #include <QVariant>
+#include <QQuickWindow>
 
 #include <KService>
 
@@ -291,5 +292,12 @@ void WindowActions::setInputRegion(QObject *window, const QRectF &rect) const
     target->setMask(QRegion());
     if (!rect.isEmpty()) {
         target->setMask(QRegion(rect.toAlignedRect()));
+    }
+}
+
+void WindowActions::releaseGraphicsWhenHidden(QObject *window) const
+{
+    if (auto *target = qobject_cast<QQuickWindow *>(window)) {
+        target->setPersistentSceneGraph(false);
     }
 }

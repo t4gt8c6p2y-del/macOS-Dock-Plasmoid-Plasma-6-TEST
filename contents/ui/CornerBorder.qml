@@ -12,6 +12,9 @@ Item {
     property real amount: 1
     property bool fade: true            // true = Control Center look (fades out at top-right / bottom-left); false = even all the way round
     Behavior on tint { ColorAnimation { duration: 450; easing.type: Easing.OutCubic } }
+    // Redessiné à chaque réaffichage : la fenêtre a pu rendre sa mémoire graphique.
+    readonly property bool shown: Window.window !== null && Window.window !== undefined && Window.window.visible
+    onShownChanged: if (shown) cv.requestPaint()
     onTintChanged: cv.requestPaint()
     onDarkChanged: cv.requestPaint()
     onCornerRChanged: cv.requestPaint()

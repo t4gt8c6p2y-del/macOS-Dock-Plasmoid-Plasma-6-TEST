@@ -148,6 +148,112 @@ Window {
     property real compactContentOpacity: 1
     property real barFadeOpacity: 1
 
+    // --- Ouverture « goutte d'eau » ---------------------------------------------
+    // 0 → 1 : la barre naît d'une goutte qui grossit puis s'étire, et le menu
+    // d'applications coule hors d'elle (même courbe que le menu « … »).
+    property real dropProgress: 1
+    // Vrai entre l'affichage de la fenêtre et sa première image.
+    property bool dropPending: false
+    readonly property bool dropping: dropProgress < 1
+
+    // Courbe du menu « … » : départ vif, très léger rebond à l'arrivée.
+    function dropEase(t) {
+        var u = Math.max(0, Math.min(1, t)) - 1;
+        return 1 + 1.7 * u * u * u + 0.7 * u * u;
+    }
+    // Avancement (0..1) de l'étape qui va de `from` à `to`.
+    function dropPhase(from, to) {
+        return Math.max(0, Math.min(1, (dropProgress - from) / (to - from)));
+    }
+
+    // Forme du fond de la barre : un rond qui grossit, puis s'étire en gélule.
+    readonly property rect barDrop: {
+        if (!dropping) {
+            return Qt.rect(0, 0, barWidth, barHeight);
+        }
+        var p = dropPhase(0, 0.62);
+        var start = 30;
+        var h = start + (barHeight - start) * dropEase(p / 0.7);
+        var w = Math.max(h,
+            start + (barWidth - start) * dropEase((p - 0.25) / 0.75));
+        return Qt.rect((barWidth - w) / 2, (barHeight - h) / 2, w, h);
+    }
+    readonly property real barDropRadius:
+        Math.min(barDrop.width, barDrop.height) / 2
+
+    // Forme du fond du menu : une seconde goutte qui sort du bas de la barre.
+    readonly property real panelDropPhase: dropPhase(0.36, 1)
+    readonly property rect panelDrop: {
+        var fullWidth = panelSurface.width;
+        var fullHeight = panelSurface.height;
+        if (!dropping) {
+            return Qt.rect(0, 0, fullWidth, fullHeight);
+        }
+        var q = panelDropPhase;
+        var start = 30;
+        var w = start + (fullWidth - start) * dropEase(q);
+        var h = start + (fullHeight - start) * dropEase(q * 1.12);
+        // Part 26 px plus haut (moins que grabSlack : voir GlassGpu).
+        return Qt.rect((fullWidth - w) / 2, -26 * (1 - dropEase(q)), w, h);
+    }
+    readonly property real panelDropRadius: {
+        if (!dropping) {
+            return panelRadius;
+        }
+        var half = Math.min(panelDrop.width, panelDrop.height) / 2;
+        return Math.min(half, half + (panelRadius - half) * panelDropPhase);
+    }
+
+    // Le contenu apparaît quand la forme est presque faite.
+    readonly property real barContentDrop: dropping ? dropPhase(0.38, 0.62) : 1
+    readonly property real panelContentDrop: dropping ? dropPhase(0.70, 1) : 1
+    // Au début la goutte est claire comme de l'eau, puis le noir de la barre
+    // s'installe.
+    readonly property real barShadeDrop:
+        dropping ? 0.45 + 0.55 * dropPhase(0.1, 0.62) : 1
+
+    function startDrop() {
+        if (!dropPending) {
+            return;
+        }
+        dropPending = false;
+        dropAnimation.restart();
+    }
+
+    function stopDrop() {
+        dropPending = false;
+        dropAnimation.stop();
+        dropProgress = 1;
+    }
+
+    NumberAnimation {
+        id: dropAnimation
+
+        target: win
+        property: "dropProgress"
+        from: 0
+        to: 1
+        duration: Math.round(520 / Math.max(0.25, win.menuAnimationSpeed))
+    }
+
+    // L'animation part à la première image affichée : préparer la fenêtre peut
+    // prendre un instant, qui ne doit pas manger le début de la goutte.
+    Connections {
+        target: win
+        enabled: win.dropPending
+        ignoreUnknownSignals: true
+
+        function onFrameSwapped() {
+            win.startDrop();
+        }
+    }
+
+    Timer {
+        interval: 120
+        running: win.dropPending
+        onTriggered: win.startDrop()
+    }
+
     function resetCompactGeometry() {
         compactUserX = -1;
         compactUserY = -1;
@@ -219,6 +325,10 @@ Window {
         : (mode === 2 ? i18n("Files")
             : (mode === 3 ? i18n("Clipboard") : i18n("Applications")))
 
+    // Fermé et rien en cours : main.qml peut détruire la fenêtre pour rendre
+    // sa mémoire (elle est reconstruite à l'ouverture suivante).
+    readonly property bool releasable: !visible && !picking
+
     // --- Fenêtre : un calque plein écran, au-dessus de tout -------------------
     flags: Qt.FramelessWindowHint
     color: "transparent"
@@ -245,6 +355,14 @@ Window {
 
     // --- Ouverture / fermeture ---------------------------------------------------
     function openSpotlight(initialText) {
+        // Goutte d'eau : seulement quand la fenêtre apparaît. Pas sur le chemin
+        // processeur, trop lent pour redessiner le verre à chaque image.
+        var opening = !visible;
+        if (opening) {
+            var animate = !barBackdrop.gpuBroken && !panelGlass.gpuBroken;
+            dropProgress = animate ? 0 : 1;
+            dropPending = animate;
+        }
         glassTheme = glassBlur.theme();
         moreMenu.close();
         contextMenu.close();
@@ -354,6 +472,7 @@ Window {
             stage.opacity = 0;
             fadeIn.restart();
         } else {
+            stopDrop();
             glassBlur.clear(win);
             if (backend) {
                 backend.cancelFileSearch();
@@ -437,6 +556,7 @@ Window {
 
     onAiViewChanged: {
         if (aiView) {
+            stopDrop();
             // Les modèles Gemini de la clé sont chargés dès que la conversation
             // s'ouvre : le menu du modèle est alors complet au premier clic.
             if (chat) {
@@ -521,14 +641,6 @@ Window {
             parts.push(app.desktopId + "|" + app.name + "|" + app.icon + "|" + app.category);
         }
         return parts.join("\n");
-    }
-
-    // Appelée par le Dock peu après son démarrage : la première ouverture n'a
-    // plus à lire la liste des applications.
-    function prepare() {
-        if (allApps.length === 0) {
-            refreshApps();
-        }
     }
 
     Timer {
@@ -1405,6 +1517,7 @@ Window {
     // si le shader du Liquid Glass n'a pas pu être compilé.
     readonly property var legacyGlassCfg: ({
         "fadeMs": 140,
+        "releaseHidden": true,
         "source": String(wallpaperInfo.source || ""),
         "fillMode": wallpaperInfo.fillMode === undefined ? 2 : Number(wallpaperInfo.fillMode),
         "screenWidth": Number(wallpaperInfo.width || 0),
@@ -1473,6 +1586,7 @@ Window {
     // La barre de recherche reste opaque : le verre ne dessine que son liseré.
     readonly property var barGlassCfg: ({
         "fadeMs": 140,
+        "releaseHidden": true,
         "source": String(wallpaperInfo.source || ""),
         "fillMode": wallpaperInfo.fillMode === undefined ? 2 : Number(wallpaperInfo.fillMode),
         "screenWidth": Number(wallpaperInfo.width || 0),
@@ -1515,6 +1629,8 @@ Window {
     // Zones où le menu et la fenêtre de conversation changent de taille (la
     // barre, elle, ne bouge pas) : leur image est prise une seule fois pour toute
     // la zone, sans la reprendre à chaque résultat tapé (voir GlassGpu.grabArea).
+    readonly property rect barStage: Qt.rect(
+        Math.round((width - barWidth) / 2), stageTop, barWidth, barHeight)
     readonly property rect panelStage: Qt.rect(
         Math.round((width - panelWidth) / 2), stageTop + barHeight + stageGap,
         panelWidth, panelMaxHeight)
@@ -1564,209 +1680,226 @@ Window {
             y: win.stageTop
             color: "transparent"
 
-            // Fond de la barre : noir en haut, couleur du fond d'écran en bas,
-            // dégradé au milieu (comme sur macOS 27). Le tout est découpé aux
-            // coins arrondis de la barre.
+            // Le fond de la barre (verre, noir, liseré) : c'est lui qui prend la
+            // forme de la goutte à l'ouverture ; le contenu ne bouge pas.
             Item {
-                id: barFill
+                id: barShape
 
-                anchors.fill: parent
-                // Fond de secours : il s'efface quand le verre de Réglages est là.
-                opacity: barBackdrop.slabActive ? 0 : 1
-                visible: opacity > 0.01
-                layer.enabled: true
+                x: win.barDrop.x
+                y: win.barDrop.y
+                width: win.barDrop.width
+                height: win.barDrop.height
 
-                Behavior on opacity {
-                    NumberAnimation { duration: 160 }
-                }
-                layer.effect: MultiEffect {
-                    maskEnabled: true
-                    maskSource: barFillMask
-                    maskThresholdMin: 0.5
-                    maskSpreadAtMin: 1.0
-                }
-
-                Rectangle {
-                    anchors.fill: parent
-                    color: Qt.rgba(0, 0, 0.004, 1)
-                }
-
-                // Les couleurs du fond d'écran, de gauche à droite (dégradé
-                // horizontal entre deux colonnes voisines), sur toute la hauteur.
+                // Fond de la barre : noir en haut, couleur du fond d'écran en bas,
+                // dégradé au milieu (comme sur macOS 27). Le tout est découpé aux
+                // coins arrondis de la barre.
                 Item {
-                    id: barTint
+                    id: barFill
 
                     anchors.fill: parent
+                    // Fond de secours : il s'efface quand le verre de Réglages est là.
+                    opacity: barBackdrop.slabActive ? 0 : 1
+                    visible: opacity > 0.01
+                    layer.enabled: true
 
-                    // Sans couleurs lues : le gris-bleu d'origine.
-                    Rectangle {
-                        anchors.fill: parent
-                        visible: win.barColors.length < 2
-                        color: win.barFallbackColor
+                    Behavior on opacity {
+                        NumberAnimation { duration: 160 }
+                    }
+                    layer.effect: MultiEffect {
+                        maskEnabled: true
+                        maskSource: barFillMask
+                        maskThresholdMin: 0.5
+                        maskSpreadAtMin: 1.0
                     }
 
-                    Repeater {
-                        model: win.barColors.length > 1 ? win.barColors.length - 1 : 0
+                    Rectangle {
+                        anchors.fill: parent
+                        color: Qt.rgba(0, 0, 0.004, 1)
+                    }
 
-                        delegate: Rectangle {
-                            id: tintSlice
+                    // Les couleurs du fond d'écran, de gauche à droite (dégradé
+                    // horizontal entre deux colonnes voisines), sur toute la hauteur.
+                    Item {
+                        id: barTint
 
-                            required property int index
+                        anchors.fill: parent
 
-                            readonly property real sliceWidth: barTint.width / (win.barColors.length - 1)
+                        // Sans couleurs lues : le gris-bleu d'origine.
+                        Rectangle {
+                            anchors.fill: parent
+                            visible: win.barColors.length < 2
+                            color: win.barFallbackColor
+                        }
 
-                            x: index * sliceWidth
-                            width: sliceWidth + 1
-                            height: barTint.height
-                            gradient: Gradient {
-                                orientation: Gradient.Horizontal
-                                GradientStop { position: 0.0; color: win.barColors[tintSlice.index] }
-                                GradientStop { position: 1.0; color: win.barColors[tintSlice.index + 1] }
+                        Repeater {
+                            model: win.barColors.length > 1 ? win.barColors.length - 1 : 0
+
+                            delegate: Rectangle {
+                                id: tintSlice
+
+                                required property int index
+
+                                readonly property real sliceWidth: barTint.width / (win.barColors.length - 1)
+
+                                x: index * sliceWidth
+                                width: sliceWidth + 1
+                                height: barTint.height
+                                gradient: Gradient {
+                                    orientation: Gradient.Horizontal
+                                    GradientStop { position: 0.0; color: win.barColors[tintSlice.index] }
+                                    GradientStop { position: 1.0; color: win.barColors[tintSlice.index + 1] }
+                                }
                             }
                         }
                     }
-                }
 
-                // Le noir du haut, posé PAR-DESSUS les couleurs : noir plein dans
-                // le quart du haut, puis il s'efface jusqu'au bas de la barre,
-                // où la couleur du fond d'écran est entière.
-                Rectangle {
-                    anchors.fill: parent
-                    gradient: Gradient {
-                        GradientStop { position: 0.00; color: Qt.rgba(0, 0, 0.004, 1) }
-                        GradientStop { position: 0.25; color: Qt.rgba(0, 0, 0.004, 1) }
-                        GradientStop { position: 0.95; color: Qt.rgba(0, 0, 0.004, 0) }
-                    }
-                }
-            }
-
-            // Masque des coins arrondis.
-            Item {
-                id: barFillMask
-
-                visible: false
-                layer.enabled: true
-                width: parent.width
-                height: parent.height
-
-                Rectangle {
-                    anchors.fill: parent
-                    radius: win.barHeight / 2
-                    color: "black"
-                }
-            }
-
-            // Fond en verre : le flou de ce qui se trouve derrière la barre, fond
-            // d'écran et fenêtres (capturées en direct : une fenêtre qui passe
-            // derrière change la couleur du bas de la barre).
-            GlassLayer {
-                id: barBackdrop
-
-                anchors.fill: parent
-                // Pas de capture de fenêtres tant que la surface est cachée.
-                active: barSurface.visible
-                windows: win.liveWindows
-                originX: barSurface.x
-                originY: barSurface.y
-                Component.onCompleted: configure(win.barBackdropCfg)
-
-                Connections {
-                    target: win
-                    function onBarBackdropCfgChanged() {
-                        barBackdrop.configure(win.barBackdropCfg);
-                    }
-                }
-            }
-
-            // Le noir du haut, par-dessus le verre. Avec le verre de Réglages : noir
-            // plein tout en haut, puis un dégradé continu, de plus en plus sombre en
-            // montant, qui s'éteint aux trois quarts de la barre (courbe douce : aucun
-            // palier, donc pas de passage brutal du clair au sombre). Le dernier quart
-            // n'a que le voile du fond (underlay) : on y voit l'arrière-plan à travers
-            // le verre. Sans le verre (secours) : noir plein sur le quart du haut, puis
-            // il s'efface vers le bas, où le fond reste assombri.
-            Rectangle {
-                id: barShade
-
-                readonly property bool glass: barBackdrop.slabActive
-
-                // Opacité du noir à la hauteur y (0 = haut, 1 = bas de la barre).
-                function alphaAt(y) {
-                    if (glass) {
-                        // Courbe en S (lissage cubique) : la pente est nulle en haut ET
-                        // à l'arrivée aux trois quarts, donc aucune cassure ni palier
-                        // visibles (l'ancienne courbe arrivait à zéro en pente raide,
-                        // ce qui dessinait une ligne). L'exposant garde le noir dense
-                        // dans la moitié du haut.
-                        const t = y / 0.75;
-                        if (t >= 1) {
-                            return 0;
+                    // Le noir du haut, posé PAR-DESSUS les couleurs : noir plein dans
+                    // le quart du haut, puis il s'efface jusqu'au bas de la barre,
+                    // où la couleur du fond d'écran est entière.
+                    Rectangle {
+                        anchors.fill: parent
+                        gradient: Gradient {
+                            GradientStop { position: 0.00; color: Qt.rgba(0, 0, 0.004, 1) }
+                            GradientStop { position: 0.25; color: Qt.rgba(0, 0, 0.004, 1) }
+                            GradientStop { position: 0.95; color: Qt.rgba(0, 0, 0.004, 0) }
                         }
-                        return Math.pow(1 - t * t * (3 - 2 * t), 0.6);
                     }
-                    if (y <= 0.25) {
-                        return 1;
-                    }
-                    return y >= 0.95 ? 0.15 : 1 - 0.85 * (y - 0.25) / 0.7;
                 }
 
-                anchors.fill: parent
-                radius: win.barHeight / 2
-                gradient: Gradient {
-                    GradientStop { position: 0.00; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(0.00)) }
-                    GradientStop { position: 0.05; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(0.05)) }
-                    GradientStop { position: 0.10; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(0.10)) }
-                    GradientStop { position: 0.15; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(0.15)) }
-                    GradientStop { position: 0.20; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(0.20)) }
-                    GradientStop { position: 0.25; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(0.25)) }
-                    GradientStop { position: 0.30; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(0.30)) }
-                    GradientStop { position: 0.35; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(0.35)) }
-                    GradientStop { position: 0.40; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(0.40)) }
-                    GradientStop { position: 0.45; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(0.45)) }
-                    GradientStop { position: 0.50; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(0.50)) }
-                    GradientStop { position: 0.55; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(0.55)) }
-                    GradientStop { position: 0.60; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(0.60)) }
-                    GradientStop { position: 0.65; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(0.65)) }
-                    GradientStop { position: 0.70; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(0.70)) }
-                    GradientStop { position: 0.75; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(0.75)) }
-                    GradientStop { position: 0.80; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(0.80)) }
-                    GradientStop { position: 0.85; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(0.85)) }
-                    GradientStop { position: 0.90; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(0.90)) }
-                    GradientStop { position: 0.95; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(0.95)) }
-                    GradientStop { position: 1.00; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(1.00)) }
+                // Masque des coins arrondis.
+                Item {
+                    id: barFillMask
+
+                    visible: false
+                    layer.enabled: true
+                    width: parent.width
+                    height: parent.height
+
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: win.barDropRadius
+                        color: "black"
+                    }
                 }
-            }
 
-            // Liseré du verre de Réglages, posé PAR-DESSUS le noir du haut (sinon il
-            // y disparaîtrait).
-            CornerBorder {
-                anchors.fill: parent
-                visible: barBackdrop.slabActive
-                cornerR: win.barHeight / 2
-                dark: true
-                tint: "#8A9AB5"
-                amount: 1
-                lineW: 0.8
-            }
+                // Fond en verre : le flou de ce qui se trouve derrière la barre, fond
+                // d'écran et fenêtres (capturées en direct : une fenêtre qui passe
+                // derrière change la couleur du bas de la barre).
+                GlassLayer {
+                    id: barBackdrop
 
-            // Liseré fin : chaque point prend la couleur de ce qui est derrière
-            // la barre (fond d'écran ou fenêtre), en direct.
-            GlassLayer {
-                id: barGlass
+                    anchors.fill: parent
+                    // Pas de capture de fenêtres tant que la surface est cachée.
+                    active: barSurface.visible
+                    windows: win.liveWindows
+                    originX: barSurface.x + barShape.x
+                    originY: barSurface.y + barShape.y
+                    grabArea: win.barStage
+                    radiusOverride: win.dropping ? win.barDropRadius : -1
+                    Component.onCompleted: configure(win.barBackdropCfg)
 
-                anchors.fill: parent
-                // Pas de capture de fenêtres tant que la surface est cachée, ni avec
-                // le verre de Réglages (son liseré remplace celui-ci).
-                active: barSurface.visible && !barBackdrop.slabRequested
-                windows: win.liveWindows
-                originX: barSurface.x
-                originY: barSurface.y
-                Component.onCompleted: configure(win.barGlassCfg)
+                    Connections {
+                        target: win
+                        function onBarBackdropCfgChanged() {
+                            barBackdrop.configure(win.barBackdropCfg);
+                        }
+                    }
+                }
 
-                Connections {
-                    target: win
-                    function onBarGlassCfgChanged() {
-                        barGlass.configure(win.barGlassCfg);
+                // Le noir du haut, par-dessus le verre. Avec le verre de Réglages : noir
+                // plein tout en haut, puis un dégradé continu, de plus en plus sombre en
+                // montant, qui s'éteint aux trois quarts de la barre (courbe douce : aucun
+                // palier, donc pas de passage brutal du clair au sombre). Le dernier quart
+                // n'a que le voile du fond (underlay) : on y voit l'arrière-plan à travers
+                // le verre. Sans le verre (secours) : noir plein sur le quart du haut, puis
+                // il s'efface vers le bas, où le fond reste assombri.
+                Rectangle {
+                    id: barShade
+
+                    opacity: win.barShadeDrop
+
+                    readonly property bool glass: barBackdrop.slabActive
+
+                    // Opacité du noir à la hauteur y (0 = haut, 1 = bas de la barre).
+                    function alphaAt(y) {
+                        if (glass) {
+                            // Courbe en S (lissage cubique) : la pente est nulle en haut ET
+                            // à l'arrivée aux trois quarts, donc aucune cassure ni palier
+                            // visibles (l'ancienne courbe arrivait à zéro en pente raide,
+                            // ce qui dessinait une ligne). L'exposant garde le noir dense
+                            // dans la moitié du haut.
+                            const t = y / 0.75;
+                            if (t >= 1) {
+                                return 0;
+                            }
+                            return Math.pow(1 - t * t * (3 - 2 * t), 0.6);
+                        }
+                        if (y <= 0.25) {
+                            return 1;
+                        }
+                        return y >= 0.95 ? 0.15 : 1 - 0.85 * (y - 0.25) / 0.7;
+                    }
+
+                    anchors.fill: parent
+                    radius: win.barDropRadius
+                    gradient: Gradient {
+                        GradientStop { position: 0.00; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(0.00)) }
+                        GradientStop { position: 0.05; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(0.05)) }
+                        GradientStop { position: 0.10; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(0.10)) }
+                        GradientStop { position: 0.15; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(0.15)) }
+                        GradientStop { position: 0.20; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(0.20)) }
+                        GradientStop { position: 0.25; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(0.25)) }
+                        GradientStop { position: 0.30; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(0.30)) }
+                        GradientStop { position: 0.35; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(0.35)) }
+                        GradientStop { position: 0.40; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(0.40)) }
+                        GradientStop { position: 0.45; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(0.45)) }
+                        GradientStop { position: 0.50; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(0.50)) }
+                        GradientStop { position: 0.55; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(0.55)) }
+                        GradientStop { position: 0.60; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(0.60)) }
+                        GradientStop { position: 0.65; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(0.65)) }
+                        GradientStop { position: 0.70; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(0.70)) }
+                        GradientStop { position: 0.75; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(0.75)) }
+                        GradientStop { position: 0.80; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(0.80)) }
+                        GradientStop { position: 0.85; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(0.85)) }
+                        GradientStop { position: 0.90; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(0.90)) }
+                        GradientStop { position: 0.95; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(0.95)) }
+                        GradientStop { position: 1.00; color: Qt.rgba(0, 0, 0.004, barShade.alphaAt(1.00)) }
+                    }
+                }
+
+                // Liseré du verre de Réglages, posé PAR-DESSUS le noir du haut (sinon il
+                // y disparaîtrait).
+                CornerBorder {
+                    anchors.fill: parent
+                    visible: barBackdrop.slabActive
+                    cornerR: win.barDropRadius
+                    dark: true
+                    tint: "#8A9AB5"
+                    amount: 1
+                    lineW: 0.8
+                }
+
+                // Liseré fin : chaque point prend la couleur de ce qui est derrière
+                // la barre (fond d'écran ou fenêtre), en direct.
+                GlassLayer {
+                    id: barGlass
+
+                    anchors.fill: parent
+                    // Pas de capture de fenêtres tant que la surface est cachée, ni avec
+                    // le verre de Réglages (son liseré remplace celui-ci).
+                    active: barSurface.visible && !barBackdrop.slabRequested
+                    windows: win.liveWindows
+                    originX: barSurface.x + barShape.x
+                    originY: barSurface.y + barShape.y
+                    grabArea: win.barStage
+                    radiusOverride: win.dropping ? win.barDropRadius : -1
+                    Component.onCompleted: configure(win.barGlassCfg)
+
+                    Connections {
+                        target: win
+                        function onBarGlassCfgChanged() {
+                            barGlass.configure(win.barGlassCfg);
+                        }
                     }
                 }
             }
@@ -1776,316 +1909,323 @@ Window {
                 acceptedButtons: Qt.AllButtons
             }
 
-            // Bouton de mode : Applications, Fichiers, Presse-papiers.
             Item {
-                id: modeButton
+                id: barContent
 
-                x: 13
-                anchors.verticalCenter: parent.verticalCenter
-                width: 47
-                height: 47
-                // Pendant la recherche d'une application, le bouton de mode
-                // s'efface (comme sur macOS 27) : le texte passe à gauche.
-                opacity: win.appSearch ? 0 : 1
-                visible: opacity > 0.01
-                enabled: !win.appSearch
+                anchors.fill: parent
+                opacity: win.barContentDrop
 
-                Behavior on opacity {
-                    NumberAnimation { duration: 110 }
-                }
+                // Bouton de mode : Applications, Fichiers, Presse-papiers.
+                Item {
+                    id: modeButton
 
-                Rectangle {
-                    anchors.fill: parent
-                    radius: width / 2
-                    color: Qt.rgba(1, 1, 1, 0.12)
-                    opacity: modeHover.hovered ? 1 : 0
+                    x: 13
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 47
+                    height: 47
+                    // Pendant la recherche d'une application, le bouton de mode
+                    // s'efface (comme sur macOS 27) : le texte passe à gauche.
+                    opacity: win.appSearch ? 0 : 1
+                    visible: opacity > 0.01
+                    enabled: !win.appSearch
 
                     Behavior on opacity {
-                        NumberAnimation { duration: 100 }
+                        NumberAnimation { duration: 110 }
                     }
-                }
 
-                SpotlightGlyph {
-                    anchors.centerIn: parent
-                    kind: win.mode === 1 ? "apps" : (win.mode === 2 ? "files" : "clipboard")
-                    size: 28
-                    lineWidth: 1.9
-                    color: Qt.rgba(1, 1, 1, 0.66)
-                }
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: width / 2
+                        color: Qt.rgba(1, 1, 1, 0.12)
+                        opacity: modeHover.hovered ? 1 : 0
 
-                HoverHandler {
-                    id: modeHover
+                        Behavior on opacity {
+                            NumberAnimation { duration: 100 }
+                        }
+                    }
 
-                    cursorShape: Qt.PointingHandCursor
-                }
+                    SpotlightGlyph {
+                        anchors.centerIn: parent
+                        kind: win.mode === 1 ? "apps" : (win.mode === 2 ? "files" : "clipboard")
+                        size: 28
+                        lineWidth: 1.9
+                        color: Qt.rgba(1, 1, 1, 0.66)
+                    }
 
-                TapHandler {
-                    // Un double clic (deux taps rapprochés) revient aux applications.
-                    onTapped: {
-                        if (tapCount >= 2) {
-                            win.setMode(1);
-                        } else {
-                            win.setMode(win.mode >= 3 ? 1 : win.mode + 1);
+                    HoverHandler {
+                        id: modeHover
+
+                        cursorShape: Qt.PointingHandCursor
+                    }
+
+                    TapHandler {
+                        // Un double clic (deux taps rapprochés) revient aux applications.
+                        onTapped: {
+                            if (tapCount >= 2) {
+                                win.setMode(1);
+                            } else {
+                                win.setMode(win.mode >= 3 ? 1 : win.mode + 1);
+                            }
                         }
                     }
                 }
-            }
 
-            // Clignotement du curseur (le clignotement de Qt est coupé sur
-            // Wayland/Plasma) : allumé en continu pendant la frappe.
-            property bool caretLit: true
+                // Clignotement du curseur (le clignotement de Qt est coupé sur
+                // Wayland/Plasma) : allumé en continu pendant la frappe.
+                property bool caretLit: true
 
-            Timer {
-                id: blinkTimer
+                Timer {
+                    id: blinkTimer
 
-                interval: 530
-                repeat: true
-                running: field.activeFocus && win.visible
-                onRunningChanged: barSurface.caretLit = true
-                onTriggered: barSurface.caretLit = !barSurface.caretLit
-            }
-
-            Connections {
-                target: field
-                function onTextChanged() {
-                    barSurface.caretLit = true;
-                    blinkTimer.restart();
-                }
-                function onCursorPositionChanged() {
-                    barSurface.caretLit = true;
-                    blinkTimer.restart();
-                }
-            }
-
-            // Lueur du curseur : floutée, sans bords, des deux côtés du trait
-            // (cyan en haut, orange en bas). Hors du champ pour ne pas être
-            // coupée à gauche.
-            Item {
-                id: caretGlow
-
-                readonly property real caretX: field.x + field.cursorRectangle.x + 1
-                x: caretX - 14
-                y: field.y + field.cursorRectangle.y - 8
-                width: 28
-                height: field.cursorRectangle.height + 16
-                visible: field.activeFocus && field.cursorRectangle.x >= -1
-                    && field.cursorRectangle.x <= field.width
-                opacity: barSurface.caretLit ? 1 : 0
-                layer.enabled: true
-                layer.effect: MultiEffect {
-                    blurEnabled: true
-                    blur: 0.3
-                    blurMax: 16
+                    interval: 530
+                    repeat: true
+                    running: field.activeFocus && win.visible
+                    onRunningChanged: barSurface.caretLit = true
+                    onTriggered: barSurface.caretLit = !barSurface.caretLit
                 }
 
-                Behavior on opacity {
-                    NumberAnimation { duration: 120 }
-                }
-
-                // Trait fin (comme le curseur) : c'est son flou qui fait la
-                // petite lueur autour du trait blanc.
-                Rectangle {
-                    x: 13
-                    y: 7
-                    width: 3
-                    height: parent.height - 14
-                    gradient: Gradient {
-                        GradientStop { position: 0.0; color: Qt.rgba(0.45, 0.88, 1.0, 1.0) }
-                        GradientStop { position: 0.5; color: Qt.rgba(1.0, 1.0, 1.0, 0.8) }
-                        GradientStop { position: 1.0; color: Qt.rgba(1.0, 0.62, 0.25, 1.0) }
+                Connections {
+                    target: field
+                    function onTextChanged() {
+                        barSurface.caretLit = true;
+                        blinkTimer.restart();
+                    }
+                    function onCursorPositionChanged() {
+                        barSurface.caretLit = true;
+                        blinkTimer.restart();
                     }
                 }
-            }
 
-            TextInput {
-                id: field
+                // Lueur du curseur : floutée, sans bords, des deux côtés du trait
+                // (cyan en haut, orange en bas). Hors du champ pour ne pas être
+                // coupée à gauche.
+                Item {
+                    id: caretGlow
 
-                x: win.appSearch ? 33 : 70
-                anchors.verticalCenter: parent.verticalCenter
-                width: parent.width - x - 63
-                color: "white"
-
-                Behavior on x {
-                    NumberAnimation { duration: 120; easing.type: Easing.OutCubic }
-                }
-                cursorDelegate: Item {
-                    id: caret
-
-                    // Le trait seul : la lueur est dessinée à part (caretGlow),
-                    // car le champ coupe tout ce qui dépasse de son cadre, donc
-                    // la lueur de gauche disparaissait au début du texte.
-                    width: 2
+                    readonly property real caretX: field.x + field.cursorRectangle.x + 1
+                    x: caretX - 14
+                    y: field.y + field.cursorRectangle.y - 8
+                    width: 28
+                    height: field.cursorRectangle.height + 16
+                    visible: field.activeFocus && field.cursorRectangle.x >= -1
+                        && field.cursorRectangle.x <= field.width
                     opacity: barSurface.caretLit ? 1 : 0
+                    layer.enabled: true
+                    layer.effect: MultiEffect {
+                        blurEnabled: true
+                        blur: 0.3
+                        blurMax: 16
+                    }
 
                     Behavior on opacity {
                         NumberAnimation { duration: 120 }
                     }
 
-                    // Blanc, très légèrement chaud vers le bas.
+                    // Trait fin (comme le curseur) : c'est son flou qui fait la
+                    // petite lueur autour du trait blanc.
                     Rectangle {
-                        anchors.fill: parent
+                        x: 13
+                        y: 7
+                        width: 3
+                        height: parent.height - 14
                         gradient: Gradient {
-                            GradientStop { position: 0.0; color: "#FFFFFF" }
-                            GradientStop { position: 0.7; color: "#FFFFFF" }
-                            GradientStop { position: 1.0; color: "#FFE9CC" }
+                            GradientStop { position: 0.0; color: Qt.rgba(0.45, 0.88, 1.0, 1.0) }
+                            GradientStop { position: 0.5; color: Qt.rgba(1.0, 1.0, 1.0, 0.8) }
+                            GradientStop { position: 1.0; color: Qt.rgba(1.0, 0.62, 0.25, 1.0) }
                         }
                     }
                 }
-                selectionColor: Qt.rgba(1, 1, 1, 0.3)
-                selectedTextColor: "white"
-                font.pixelSize: 24
-                clip: true
-                inputMethodHints: Qt.ImhNoPredictiveText
-                onTextChanged: {
-                    if (text !== win.query) {
-                        win.query = text;
+
+                TextInput {
+                    id: field
+
+                    x: win.appSearch ? 33 : 70
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: parent.width - x - 63
+                    color: "white"
+
+                    Behavior on x {
+                        NumberAnimation { duration: 120; easing.type: Easing.OutCubic }
                     }
-                }
+                    cursorDelegate: Item {
+                        id: caret
 
-                Text {
-                    visible: field.text.length === 0 && field.preeditText.length === 0
-                    text: win.placeholder
-                    font: field.font
-                    color: Qt.rgba(1, 1, 1, 0.58)
-                }
+                        // Le trait seul : la lueur est dessinée à part (caretGlow),
+                        // car le champ coupe tout ce qui dépasse de son cadre, donc
+                        // la lueur de gauche disparaissait au début du texte.
+                        width: 2
+                        opacity: barSurface.caretLit ? 1 : 0
 
-                Keys.onPressed: function (event) {
-                    var control = (event.modifiers & Qt.ControlModifier) !== 0;
-                    if (moreMenu.opened || contextMenu.opened) {
+                        Behavior on opacity {
+                            NumberAnimation { duration: 120 }
+                        }
+
+                        // Blanc, très légèrement chaud vers le bas.
+                        Rectangle {
+                            anchors.fill: parent
+                            gradient: Gradient {
+                                GradientStop { position: 0.0; color: "#FFFFFF" }
+                                GradientStop { position: 0.7; color: "#FFFFFF" }
+                                GradientStop { position: 1.0; color: "#FFE9CC" }
+                            }
+                        }
+                    }
+                    selectionColor: Qt.rgba(1, 1, 1, 0.3)
+                    selectedTextColor: "white"
+                    font.pixelSize: 24
+                    clip: true
+                    inputMethodHints: Qt.ImhNoPredictiveText
+                    onTextChanged: {
+                        if (text !== win.query) {
+                            win.query = text;
+                        }
+                    }
+
+                    Text {
+                        visible: field.text.length === 0 && field.preeditText.length === 0
+                        text: win.placeholder
+                        font: field.font
+                        color: Qt.rgba(1, 1, 1, 0.58)
+                    }
+
+                    Keys.onPressed: function (event) {
+                        var control = (event.modifiers & Qt.ControlModifier) !== 0;
+                        if (moreMenu.opened || contextMenu.opened) {
+                            if (event.key === Qt.Key_Escape) {
+                                moreMenu.close();
+                                contextMenu.close();
+                            }
+                            event.accepted = true;
+                            return;
+                        }
                         if (event.key === Qt.Key_Escape) {
-                            moreMenu.close();
-                            contextMenu.close();
+                            if (win.query.length > 0) {
+                                win.query = "";
+                            } else {
+                                win.closeSpotlight();
+                            }
+                            event.accepted = true;
+                        } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                            win.activateSelected(control);
+                            event.accepted = true;
+                        } else if (event.key === Qt.Key_Down || event.key === Qt.Key_Up) {
+                            var step = event.key === Qt.Key_Down ? 1 : -1;
+                            if (win.gridMode) {
+                                win.gridMove(step, 0);
+                            } else {
+                                win.moveSelection(step);
+                            }
+                            event.accepted = true;
+                        } else if ((event.key === Qt.Key_Left || event.key === Qt.Key_Right)
+                                && win.gridMode) {
+                            win.gridMove(0, event.key === Qt.Key_Right ? 1 : -1);
+                            event.accepted = true;
+                        } else if (control && event.key >= Qt.Key_1 && event.key <= Qt.Key_3) {
+                            win.setMode(event.key - Qt.Key_0);
+                            event.accepted = true;
+                        } else if (control && event.key === Qt.Key_R) {
+                            if (win.selectedIndex >= 0 && win.results[win.selectedIndex]
+                                    && win.results[win.selectedIndex].kind === "file") {
+                                win.openFile(win.results[win.selectedIndex].file, true);
+                            }
+                            event.accepted = true;
                         }
-                        event.accepted = true;
-                        return;
-                    }
-                    if (event.key === Qt.Key_Escape) {
-                        if (win.query.length > 0) {
-                            win.query = "";
-                        } else {
-                            win.closeSpotlight();
-                        }
-                        event.accepted = true;
-                    } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-                        win.activateSelected(control);
-                        event.accepted = true;
-                    } else if (event.key === Qt.Key_Down || event.key === Qt.Key_Up) {
-                        var step = event.key === Qt.Key_Down ? 1 : -1;
-                        if (win.gridMode) {
-                            win.gridMove(step, 0);
-                        } else {
-                            win.moveSelection(step);
-                        }
-                        event.accepted = true;
-                    } else if ((event.key === Qt.Key_Left || event.key === Qt.Key_Right)
-                            && win.gridMode) {
-                        win.gridMove(0, event.key === Qt.Key_Right ? 1 : -1);
-                        event.accepted = true;
-                    } else if (control && event.key >= Qt.Key_1 && event.key <= Qt.Key_3) {
-                        win.setMode(event.key - Qt.Key_0);
-                        event.accepted = true;
-                    } else if (control && event.key === Qt.Key_R) {
-                        if (win.selectedIndex >= 0 && win.results[win.selectedIndex]
-                                && win.results[win.selectedIndex].kind === "file") {
-                            win.openFile(win.results[win.selectedIndex].file, true);
-                        }
-                        event.accepted = true;
                     }
                 }
-            }
 
-            // « — Ouvrir » après le texte saisi quand le premier résultat est
-            // une application (comme sur macOS 27).
-            Text {
-                visible: win.selectedApp !== null && field.preeditText.length === 0
-                    && field.contentWidth + 120 < field.width
-                x: field.x + field.contentWidth + 6
-                anchors.verticalCenter: parent.verticalCenter
-                text: "— " + i18n("Open")
-                font.pixelSize: 24
-                color: Qt.rgba(1, 1, 1, 0.5)
-            }
-
-            // Icône de l'application sélectionnée, à la place du bouton « … ».
-            Item {
-                id: appBadge
-
-                visible: win.selectedApp !== null
-                anchors.right: parent.right
-                anchors.rightMargin: 17
-                anchors.verticalCenter: parent.verticalCenter
-                width: 49
-                height: 49
-
-                Kirigami.Icon {
-                    anchors.fill: parent
-                    source: win.selectedApp ? win.selectedApp.icon : ""
+                // « — Ouvrir » après le texte saisi quand le premier résultat est
+                // une application (comme sur macOS 27).
+                Text {
+                    visible: win.selectedApp !== null && field.preeditText.length === 0
+                        && field.contentWidth + 120 < field.width
+                    x: field.x + field.contentWidth + 6
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "— " + i18n("Open")
+                    font.pixelSize: 24
+                    color: Qt.rgba(1, 1, 1, 0.5)
                 }
 
-                MouseArea {
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: win.launchApp(win.selectedApp)
-                }
-            }
+                // Icône de l'application sélectionnée, à la place du bouton « … ».
+                Item {
+                    id: appBadge
 
-            // Bouton « … » : les mêmes réglages que le Spotlight de macOS.
-            Item {
-                id: moreButton
+                    visible: win.selectedApp !== null
+                    anchors.right: parent.right
+                    anchors.rightMargin: 17
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 49
+                    height: 49
 
-                visible: win.selectedApp === null
-                // Pendant que son menu est ouvert, le bouton s'efface : le menu est
-                // le bouton devenu plus grand.
-                opacity: moreMenu.anchorItem === moreButton ? 0 : 1
-                anchors.right: parent.right
-                anchors.rightMargin: 15
-                anchors.verticalCenter: parent.verticalCenter
-                width: 43
-                height: 43
+                    Kirigami.Icon {
+                        anchors.fill: parent
+                        source: win.selectedApp ? win.selectedApp.icon : ""
+                    }
 
-                Behavior on opacity {
-                    NumberAnimation { duration: 120 }
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: win.launchApp(win.selectedApp)
+                    }
                 }
 
-                Rectangle {
-                    anchors.fill: parent
-                    radius: width / 2
-                    color: Qt.rgba(1, 1, 1, 0.12)
-                    opacity: moreHover.hovered || moreMenu.opened ? 1 : 0
+                // Bouton « … » : les mêmes réglages que le Spotlight de macOS.
+                Item {
+                    id: moreButton
+
+                    visible: win.selectedApp === null
+                    // Pendant que son menu est ouvert, le bouton s'efface : le menu est
+                    // le bouton devenu plus grand.
+                    opacity: moreMenu.anchorItem === moreButton ? 0 : 1
+                    anchors.right: parent.right
+                    anchors.rightMargin: 15
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 43
+                    height: 43
 
                     Behavior on opacity {
-                        NumberAnimation { duration: 100 }
+                        NumberAnimation { duration: 120 }
                     }
-                }
 
-                Row {
-                    anchors.centerIn: parent
-                    spacing: 4
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: width / 2
+                        color: Qt.rgba(1, 1, 1, 0.12)
+                        opacity: moreHover.hovered || moreMenu.opened ? 1 : 0
 
-                    Repeater {
-                        model: 3
-
-                        delegate: Rectangle {
-                            width: 5
-                            height: 5
-                            radius: 2.5
-                            color: Qt.rgba(1, 1, 1, 0.7)
+                        Behavior on opacity {
+                            NumberAnimation { duration: 100 }
                         }
                     }
-                }
 
-                HoverHandler {
-                    id: moreHover
+                    Row {
+                        anchors.centerIn: parent
+                        spacing: 4
 
-                    cursorShape: Qt.PointingHandCursor
-                }
+                        Repeater {
+                            model: 3
 
-                TapHandler {
-                    onTapped: {
-                        if (moreMenu.opened) {
-                            moreMenu.close();
-                        } else {
-                            win.openMoreMenu();
+                            delegate: Rectangle {
+                                width: 5
+                                height: 5
+                                radius: 2.5
+                                color: Qt.rgba(1, 1, 1, 0.7)
+                            }
+                        }
+                    }
+
+                    HoverHandler {
+                        id: moreHover
+
+                        cursorShape: Qt.PointingHandCursor
+                    }
+
+                    TapHandler {
+                        onTapped: {
+                            if (moreMenu.opened) {
+                                moreMenu.close();
+                            } else {
+                                win.openMoreMenu();
+                            }
                         }
                     }
                 }
@@ -2105,20 +2245,33 @@ Window {
             y: barSurface.y + barSurface.height + win.stageGap
 
             Behavior on height {
+                enabled: !win.dropping
                 NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
             }
 
             Behavior on width {
+                enabled: !win.dropping
                 NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
             }
 
             // Teinte de secours : avant que le verre soit prêt, ou si le chemin
             // GPU est indisponible (shader non compilé).
             Rectangle {
-                anchors.fill: parent
-                radius: panelSurface.radius
+                property real shown:
+                    panelGlass.gpuBroken || !panelGlass.handoffReady ? 1 : 0
+
+                x: panelGlass.x
+                y: panelGlass.y
+                width: panelGlass.width
+                height: panelGlass.height
+                radius: win.panelDropRadius
                 color: Qt.rgba(0.03, 0.05, 0.11, Math.min(1, win.glassTint + 0.25))
-                visible: panelGlass.gpuBroken || !panelGlass.ready
+                opacity: shown * panelGlass.opacity
+                visible: opacity > 0.01
+
+                Behavior on shown {
+                    NumberAnimation { duration: 140 }
+                }
             }
 
             // Le verre du Spotlight : fond d'écran et fenêtres derrière, floutés
@@ -2126,12 +2279,19 @@ Window {
             GlassLayer {
                 id: panelGlass
 
-                anchors.fill: parent
+                x: win.panelDrop.x
+                y: win.panelDrop.y
+                width: win.panelDrop.width
+                height: win.panelDrop.height
+                radiusOverride: win.dropping ? win.panelDropRadius : -1
+                // Jamais tout à fait 0 : les captures doivent tourner.
+                opacity: win.dropping
+                    ? Math.max(0.01, Math.min(1, win.panelDropPhase * 5)) : 1
                 // Pas de capture de fenêtres tant que la surface est cachée.
                 active: panelSurface.visible
                 windows: win.liveWindows
-                originX: panelSurface.x
-                originY: panelSurface.y
+                originX: panelSurface.x + x
+                originY: panelSurface.y + y
                 grabArea: win.panelStage
                 // Le reflet de coin suit le curseur (comme dans les widgets
                 // Liquid Glass).
@@ -2160,549 +2320,556 @@ Window {
                 acceptedButtons: Qt.AllButtons
             }
 
-            // Pastilles de catégories (étoile des favoris en premier).
-            Flickable {
-                id: pillsArea
+            Item {
+                id: panelContent
 
-                visible: win.gridMode
-                x: 14
-                y: 14
-                width: parent.width - 28
-                height: 30
-                clip: true
-                contentWidth: pillsRow.width
-                contentHeight: 30
-                flickableDirection: Flickable.HorizontalFlick
-                boundsBehavior: Flickable.StopAtBounds
+                anchors.fill: parent
+                opacity: win.panelContentDrop
 
-                // Fait apparaître une pastille entière.
-                function reveal(item) {
-                    var maxX = Math.max(0, contentWidth - width);
-                    if (item.x < contentX) {
-                        contentX = Math.max(0, item.x - 6);
-                    } else if (item.x + item.width > contentX + width) {
-                        contentX = Math.min(maxX, item.x + item.width - width + 6);
-                    }
-                }
+                // Pastilles de catégories (étoile des favoris en premier).
+                Flickable {
+                    id: pillsArea
 
-                // Molette de la souris (verticale) ou du pavé tactile : défile
-                // les catégories sur le côté.
-                WheelHandler {
-                    acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-                    onWheel: (event) => {
-                        var delta = event.angleDelta.x !== 0
-                            ? event.angleDelta.x : event.angleDelta.y;
-                        var maxX = Math.max(0, pillsArea.contentWidth - pillsArea.width);
-                        pillsArea.contentX = Math.min(maxX,
-                            Math.max(0, pillsArea.contentX - delta));
-                    }
-                }
+                    visible: win.gridMode
+                    x: 14
+                    y: 14
+                    width: parent.width - 28
+                    height: 30
+                    clip: true
+                    contentWidth: pillsRow.width
+                    contentHeight: 30
+                    flickableDirection: Flickable.HorizontalFlick
+                    boundsBehavior: Flickable.StopAtBounds
 
-                Row {
-                    id: pillsRow
-
-                    spacing: 6
-
-                    Repeater {
-                        model: win.sections
-
-                        delegate: Rectangle {
-                            id: pill
-
-                            required property var modelData
-                            required property int index
-
-                            readonly property bool isFavorites: modelData.id === "favorites"
-                            readonly property bool active:
-                                win.sectionAtOffset(appsList.contentY) === index
-
-                            height: 30
-                            width: isFavorites ? 38 : pillLabel.implicitWidth + 24
-                            radius: 15
-                            color: active ? Qt.rgba(1, 1, 1, 0.22)
-                                : (pillMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.14)
-                                    : Qt.rgba(1, 1, 1, 0.07))
-
-                            Behavior on color {
-                                ColorAnimation { duration: 100 }
-                            }
-
-                            onActiveChanged: {
-                                if (active) {
-                                    pillsArea.reveal(pill);
-                                }
-                            }
-
-                            SpotlightGlyph {
-                                visible: pill.isFavorites
-                                anchors.centerIn: parent
-                                kind: "star"
-                                size: 16
-                                filled: pill.active
-                                lineWidth: 1.7
-                                color: Qt.rgba(1, 1, 1, pill.active ? 0.95 : 0.7)
-                            }
-
-                            Text {
-                                id: pillLabel
-
-                                visible: !pill.isFavorites
-                                anchors.centerIn: parent
-                                text: pill.modelData.title
-                                font.pixelSize: 14
-                                color: Qt.rgba(1, 1, 1, pill.active ? 0.95 : 0.7)
-                            }
-
-                            MouseArea {
-                                id: pillMouse
-
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                onClicked: {
-                                    win.scrollToSection(pill.index);
-                                    win.focusField();
-                                }
-                            }
+                    // Fait apparaître une pastille entière.
+                    function reveal(item) {
+                        var maxX = Math.max(0, contentWidth - width);
+                        if (item.x < contentX) {
+                            contentX = Math.max(0, item.x - 6);
+                        } else if (item.x + item.width > contentX + width) {
+                            contentX = Math.min(maxX, item.x + item.width - width + 6);
                         }
                     }
-                }
-            }
 
-            // Grille des applications, par catégorie. Aucune marge en bas : les
-            // applications sont coupées net par la bordure arrondie du panneau
-            // (masque aux mêmes coins que le panneau).
-            Item {
-                id: appsClip
-
-                visible: win.gridMode
-                x: 0
-                y: 54
-                width: parent.width
-                height: parent.height - 54
-                layer.enabled: true
-                layer.effect: MultiEffect {
-                    maskEnabled: true
-                    maskSource: appsMask
-                    maskThresholdMin: 0.5
-                    maskSpreadAtMin: 1.0
-                }
-
-            // Flickable (et non ListView) : la hauteur totale est connue d'avance
-            // (voir sectionHeight). Un ListView l'estimait au fil du défilement :
-            // la poignée grossissait et, en revenant, un grand vide apparaissait
-            // en haut de la liste.
-            Flickable {
-                id: appsList
-
-                x: 12
-                y: 0
-                width: parent.width - 24
-                height: parent.height
-                clip: true
-                boundsBehavior: Flickable.StopAtBounds
-                flickableDirection: Flickable.VerticalFlick
-                contentWidth: width
-                contentHeight: win.sectionOffset(win.sections.length)
-                onContentHeightChanged: returnToBounds()
-
-                NumberAnimation {
-                    id: scrollAnimation
-
-                    target: appsList
-                    property: "contentY"
-                    duration: 240
-                    easing.type: Easing.OutCubic
-                }
-
-                Column {
-                    width: appsList.width
-
-                Repeater {
-                    model: win.sections
-
-                delegate: Item {
-                    id: sectionItem
-
-                    required property var modelData
-                    required property int index
-
-                    width: appsList.width
-                    height: win.sectionHeight(modelData)
-
-                    Rectangle {
-                        visible: sectionItem.index > 0
-                        x: 8
-                        width: parent.width - 16
-                        height: 1
-                        color: Qt.rgba(1, 1, 1, 0.12)
+                    // Molette de la souris (verticale) ou du pavé tactile : défile
+                    // les catégories sur le côté.
+                    WheelHandler {
+                        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                        onWheel: (event) => {
+                            var delta = event.angleDelta.x !== 0
+                                ? event.angleDelta.x : event.angleDelta.y;
+                            var maxX = Math.max(0, pillsArea.contentWidth - pillsArea.width);
+                            pillsArea.contentX = Math.min(maxX,
+                                Math.max(0, pillsArea.contentX - delta));
+                        }
                     }
 
-                    Text {
-                        visible: sectionItem.modelData.apps.length === 0
-                        anchors.centerIn: parent
-                        width: parent.width - 60
-                        horizontalAlignment: Text.AlignHCenter
-                        wrapMode: Text.WordWrap
-                        text: i18n("No favorites yet. Right-click an app, then “Add to Favorites”.")
-                        font.pixelSize: 13
-                        color: Qt.rgba(1, 1, 1, 0.5)
-                    }
+                    Row {
+                        id: pillsRow
 
-                    Grid {
-                        x: Math.round((parent.width - win.columns * win.cellWidth) / 2)
-                        y: 8
-                        columns: win.columns
+                        spacing: 6
 
                         Repeater {
-                            model: sectionItem.modelData.apps
+                            model: win.sections
 
-                            delegate: Item {
-                                id: cell
+                            delegate: Rectangle {
+                                id: pill
 
                                 required property var modelData
                                 required property int index
 
-                                readonly property bool current:
-                                    win.gridSection === sectionItem.index && win.gridIndex === index
+                                readonly property bool isFavorites: modelData.id === "favorites"
+                                readonly property bool active:
+                                    win.sectionAtOffset(appsList.contentY) === index
 
-                                width: win.cellWidth
-                                height: win.cellHeight
+                                height: 30
+                                width: isFavorites ? 38 : pillLabel.implicitWidth + 24
+                                radius: 15
+                                color: active ? Qt.rgba(1, 1, 1, 0.22)
+                                    : (pillMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.14)
+                                        : Qt.rgba(1, 1, 1, 0.07))
 
-                                Rectangle {
-                                    anchors.fill: parent
-                                    anchors.margins: 3
-                                    radius: 16
-                                    color: cell.current ? Qt.rgba(1, 1, 1, 0.18)
-                                        : (cellMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.1) : "transparent")
+                                Behavior on color {
+                                    ColorAnimation { duration: 100 }
                                 }
 
-                                Kirigami.Icon {
-                                    x: Math.round((parent.width - width) / 2)
-                                    y: 8
-                                    width: win.iconSize
-                                    height: win.iconSize
-                                    source: cell.modelData.icon
+                                onActiveChanged: {
+                                    if (active) {
+                                        pillsArea.reveal(pill);
+                                    }
+                                }
+
+                                SpotlightGlyph {
+                                    visible: pill.isFavorites
+                                    anchors.centerIn: parent
+                                    kind: "star"
+                                    size: 16
+                                    filled: pill.active
+                                    lineWidth: 1.7
+                                    color: Qt.rgba(1, 1, 1, pill.active ? 0.95 : 0.7)
                                 }
 
                                 Text {
-                                    x: 4
-                                    y: 8 + win.iconSize + 7
-                                    width: parent.width - 8
-                                    height: 20
-                                    horizontalAlignment: Text.AlignHCenter
-                                    elide: Text.ElideRight
-                                    text: cell.modelData.name
-                                    font.pixelSize: 13
-                                    color: Qt.rgba(1, 1, 1, 0.92)
+                                    id: pillLabel
+
+                                    visible: !pill.isFavorites
+                                    anchors.centerIn: parent
+                                    text: pill.modelData.title
+                                    font.pixelSize: 14
+                                    color: Qt.rgba(1, 1, 1, pill.active ? 0.95 : 0.7)
                                 }
 
                                 MouseArea {
-                                    id: cellMouse
+                                    id: pillMouse
 
                                     anchors.fill: parent
                                     hoverEnabled: true
-                                    acceptedButtons: Qt.LeftButton | Qt.RightButton
-                                    onClicked: function (mouse) {
-                                        if (mouse.button === Qt.RightButton) {
-                                            win.gridSection = sectionItem.index;
-                                            win.gridIndex = cell.index;
-                                            var point = cell.mapToItem(null, mouse.x, mouse.y);
-                                            win.openContextMenu({ "kind": "app", "app": cell.modelData },
-                                                point.x, point.y);
-                                        } else {
-                                            win.launchApp(cell.modelData);
-                                        }
+                                    onClicked: {
+                                        win.scrollToSection(pill.index);
+                                        win.focusField();
                                     }
                                 }
                             }
                         }
                     }
                 }
-                }
-                }
-            }
 
-            }
+                // Grille des applications, par catégorie. Aucune marge en bas : les
+                // applications sont coupées net par la bordure arrondie du panneau
+                // (masque aux mêmes coins que le panneau).
+                Item {
+                    id: appsClip
 
-            // Trait de séparation sous les catégories (comme sur macOS) : les
-            // applications défilent dessous et sont coupées net à cet endroit.
-            Rectangle {
-                visible: win.gridMode
-                x: 18
-                y: appsClip.y
-                width: panelSurface.width - 36
-                height: 1
-                color: Qt.rgba(1, 1, 1, 0.17)
-            }
-
-            // Masque de la grille : mêmes coins arrondis que le panneau.
-            Item {
-                id: appsMask
-
-                visible: false
-                layer.enabled: true
-                x: 0
-                y: appsClip.y
-                width: appsClip.width
-                height: appsClip.height
-
-                Rectangle {
+                    visible: win.gridMode
                     x: 0
-                    y: -appsClip.y
+                    y: 54
                     width: parent.width
-                    height: panelSurface.height
-                    radius: panelSurface.radius
-                    color: "black"
-                }
-            }
-
-            // Barre de défilement : un rail sombre collé au bord droit du panneau
-            // et une poignée grise, comme sur la capture.
-            Item {
-                id: scrollRail
-
-                visible: win.gridMode && appsList.visibleArea.heightRatio < 0.995
-                anchors.right: parent.right
-                anchors.rightMargin: 5
-                y: appsClip.y + 4
-                width: 12
-                height: appsClip.height - 4 - 24
-
-                Rectangle {
-                    anchors.fill: parent
-                    radius: 6
-                    color: Qt.rgba(0, 0, 0, 0.28)
-                }
-
-                Rectangle {
-                    x: 2
-                    width: 8
-                    radius: 4
-                    // visibleArea tient compte des hauteurs estimées de la liste
-                    // (la poignée ne grossit plus en défilant) ; tout est borné
-                    // pour que la poignée reste dans le rail.
-                    height: Math.min(parent.height, Math.max(36,
-                        parent.height * appsList.visibleArea.heightRatio))
-                    y: (parent.height - height) * Math.min(1, Math.max(0,
-                        appsList.visibleArea.yPosition
-                        / Math.max(0.0001, 1 - appsList.visibleArea.heightRatio)))
-                    color: Qt.rgba(1, 1, 1, 0.42)
-                }
-            }
-
-            // Liste de résultats (recherche, fichiers, presse-papiers).
-            ListView {
-                id: resultsList
-
-                visible: !win.gridMode && !win.aiView
-                x: 8
-                y: 8
-                width: parent.width - 16
-                // Contenu = n x rowHeight (4 px sous chaque gélule) : 8 px en
-                // haut, 8 px en bas sous la dernière gélule.
-                height: parent.height - 12
-                clip: true
-                boundsBehavior: Flickable.StopAtBounds
-                model: win.results
-
-                delegate: Item {
-                    id: resultRow
-
-                    required property var modelData
-                    required property int index
-
-                    readonly property string kind: modelData.kind
-                    readonly property bool selected: win.selectedIndex === index
-                    readonly property bool hovered: rowMouse.containsMouse
-
-                    width: resultsList.width
-                    height: kind === "header" ? 28 : (kind === "info" ? 46 : win.rowHeight)
-
-                    // Sélection : une gélule de 48 px, à 8 px du bord du panneau.
-                    // Son rayon (24) est celui du panneau (32) moins cette
-                    // marge : les deux contours sont concentriques.
-                    Rectangle {
-                        visible: resultRow.kind !== "header" && resultRow.kind !== "info"
-                        anchors.fill: parent
-                        anchors.bottomMargin: 4
-                        radius: height / 2
-                        color: resultRow.selected ? Qt.rgba(1, 1, 1, 0.18)
-                            : (resultRow.hovered ? Qt.rgba(1, 1, 1, 0.09) : "transparent")
+                    height: parent.height - 54
+                    layer.enabled: true
+                    layer.effect: MultiEffect {
+                        maskEnabled: true
+                        maskSource: appsMask
+                        maskThresholdMin: 0.5
+                        maskSpreadAtMin: 1.0
                     }
 
-                    Text {
-                        visible: resultRow.kind === "header"
-                        x: 14
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: resultRow.modelData.text || ""
-                        font.pixelSize: 13
-                        font.weight: Font.DemiBold
-                        color: Qt.rgba(1, 1, 1, 0.5)
+                // Flickable (et non ListView) : la hauteur totale est connue d'avance
+                // (voir sectionHeight). Un ListView l'estimait au fil du défilement :
+                // la poignée grossissait et, en revenant, un grand vide apparaissait
+                // en haut de la liste.
+                Flickable {
+                    id: appsList
+
+                    x: 12
+                    y: 0
+                    width: parent.width - 24
+                    height: parent.height
+                    clip: true
+                    boundsBehavior: Flickable.StopAtBounds
+                    flickableDirection: Flickable.VerticalFlick
+                    contentWidth: width
+                    contentHeight: win.sectionOffset(win.sections.length)
+                    onContentHeightChanged: returnToBounds()
+
+                    NumberAnimation {
+                        id: scrollAnimation
+
+                        target: appsList
+                        property: "contentY"
+                        duration: 240
+                        easing.type: Easing.OutCubic
                     }
 
-                    Text {
-                        visible: resultRow.kind === "info"
-                        anchors.centerIn: parent
-                        width: parent.width - 40
-                        horizontalAlignment: Text.AlignHCenter
-                        elide: Text.ElideRight
-                        text: resultRow.modelData.text || ""
-                        font.pixelSize: 14
-                        color: Qt.rgba(1, 1, 1, 0.5)
-                    }
+                    Column {
+                        width: appsList.width
 
-                    // Application
-                    Row {
-                        visible: resultRow.kind === "app"
-                        x: 14
-                        y: Math.round((win.rowHeight - 4 - height) / 2)
-                        spacing: 13
+                    Repeater {
+                        model: win.sections
 
-                        Kirigami.Icon {
-                            width: 37
-                            height: 37
-                            source: resultRow.kind === "app" ? resultRow.modelData.app.icon : ""
+                    delegate: Item {
+                        id: sectionItem
+
+                        required property var modelData
+                        required property int index
+
+                        width: appsList.width
+                        height: win.sectionHeight(modelData)
+
+                        Rectangle {
+                            visible: sectionItem.index > 0
+                            x: 8
+                            width: parent.width - 16
+                            height: 1
+                            color: Qt.rgba(1, 1, 1, 0.12)
                         }
 
-                        Column {
+                        Text {
+                            visible: sectionItem.modelData.apps.length === 0
+                            anchors.centerIn: parent
+                            width: parent.width - 60
+                            horizontalAlignment: Text.AlignHCenter
+                            wrapMode: Text.WordWrap
+                            text: i18n("No favorites yet. Right-click an app, then “Add to Favorites”.")
+                            font.pixelSize: 13
+                            color: Qt.rgba(1, 1, 1, 0.5)
+                        }
+
+                        Grid {
+                            x: Math.round((parent.width - win.columns * win.cellWidth) / 2)
+                            y: 8
+                            columns: win.columns
+
+                            Repeater {
+                                model: sectionItem.modelData.apps
+
+                                delegate: Item {
+                                    id: cell
+
+                                    required property var modelData
+                                    required property int index
+
+                                    readonly property bool current:
+                                        win.gridSection === sectionItem.index && win.gridIndex === index
+
+                                    width: win.cellWidth
+                                    height: win.cellHeight
+
+                                    Rectangle {
+                                        anchors.fill: parent
+                                        anchors.margins: 3
+                                        radius: 16
+                                        color: cell.current ? Qt.rgba(1, 1, 1, 0.18)
+                                            : (cellMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.1) : "transparent")
+                                    }
+
+                                    Kirigami.Icon {
+                                        x: Math.round((parent.width - width) / 2)
+                                        y: 8
+                                        width: win.iconSize
+                                        height: win.iconSize
+                                        source: cell.modelData.icon
+                                    }
+
+                                    Text {
+                                        x: 4
+                                        y: 8 + win.iconSize + 7
+                                        width: parent.width - 8
+                                        height: 20
+                                        horizontalAlignment: Text.AlignHCenter
+                                        elide: Text.ElideRight
+                                        text: cell.modelData.name
+                                        font.pixelSize: 13
+                                        color: Qt.rgba(1, 1, 1, 0.92)
+                                    }
+
+                                    MouseArea {
+                                        id: cellMouse
+
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                        onClicked: function (mouse) {
+                                            if (mouse.button === Qt.RightButton) {
+                                                win.gridSection = sectionItem.index;
+                                                win.gridIndex = cell.index;
+                                                var point = cell.mapToItem(null, mouse.x, mouse.y);
+                                                win.openContextMenu({ "kind": "app", "app": cell.modelData },
+                                                    point.x, point.y);
+                                            } else {
+                                                win.launchApp(cell.modelData);
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    }
+                    }
+                }
+
+                }
+
+                // Trait de séparation sous les catégories (comme sur macOS) : les
+                // applications défilent dessous et sont coupées net à cet endroit.
+                Rectangle {
+                    visible: win.gridMode
+                    x: 18
+                    y: appsClip.y
+                    width: panelSurface.width - 36
+                    height: 1
+                    color: Qt.rgba(1, 1, 1, 0.17)
+                }
+
+                // Masque de la grille : mêmes coins arrondis que le panneau.
+                Item {
+                    id: appsMask
+
+                    visible: false
+                    layer.enabled: true
+                    x: 0
+                    y: appsClip.y
+                    width: appsClip.width
+                    height: appsClip.height
+
+                    Rectangle {
+                        x: 0
+                        y: -appsClip.y
+                        width: parent.width
+                        height: panelSurface.height
+                        radius: panelSurface.radius
+                        color: "black"
+                    }
+                }
+
+                // Barre de défilement : un rail sombre collé au bord droit du panneau
+                // et une poignée grise, comme sur la capture.
+                Item {
+                    id: scrollRail
+
+                    visible: win.gridMode && appsList.visibleArea.heightRatio < 0.995
+                    anchors.right: parent.right
+                    anchors.rightMargin: 5
+                    y: appsClip.y + 4
+                    width: 12
+                    height: appsClip.height - 4 - 24
+
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: 6
+                        color: Qt.rgba(0, 0, 0, 0.28)
+                    }
+
+                    Rectangle {
+                        x: 2
+                        width: 8
+                        radius: 4
+                        // visibleArea tient compte des hauteurs estimées de la liste
+                        // (la poignée ne grossit plus en défilant) ; tout est borné
+                        // pour que la poignée reste dans le rail.
+                        height: Math.min(parent.height, Math.max(36,
+                            parent.height * appsList.visibleArea.heightRatio))
+                        y: (parent.height - height) * Math.min(1, Math.max(0,
+                            appsList.visibleArea.yPosition
+                            / Math.max(0.0001, 1 - appsList.visibleArea.heightRatio)))
+                        color: Qt.rgba(1, 1, 1, 0.42)
+                    }
+                }
+
+                // Liste de résultats (recherche, fichiers, presse-papiers).
+                ListView {
+                    id: resultsList
+
+                    visible: !win.gridMode && !win.aiView
+                    x: 8
+                    y: 8
+                    width: parent.width - 16
+                    // Contenu = n x rowHeight (4 px sous chaque gélule) : 8 px en
+                    // haut, 8 px en bas sous la dernière gélule.
+                    height: parent.height - 12
+                    clip: true
+                    boundsBehavior: Flickable.StopAtBounds
+                    model: win.results
+
+                    delegate: Item {
+                        id: resultRow
+
+                        required property var modelData
+                        required property int index
+
+                        readonly property string kind: modelData.kind
+                        readonly property bool selected: win.selectedIndex === index
+                        readonly property bool hovered: rowMouse.containsMouse
+
+                        width: resultsList.width
+                        height: kind === "header" ? 28 : (kind === "info" ? 46 : win.rowHeight)
+
+                        // Sélection : une gélule de 48 px, à 8 px du bord du panneau.
+                        // Son rayon (24) est celui du panneau (32) moins cette
+                        // marge : les deux contours sont concentriques.
+                        Rectangle {
+                            visible: resultRow.kind !== "header" && resultRow.kind !== "info"
+                            anchors.fill: parent
+                            anchors.bottomMargin: 4
+                            radius: height / 2
+                            color: resultRow.selected ? Qt.rgba(1, 1, 1, 0.18)
+                                : (resultRow.hovered ? Qt.rgba(1, 1, 1, 0.09) : "transparent")
+                        }
+
+                        Text {
+                            visible: resultRow.kind === "header"
+                            x: 14
                             anchors.verticalCenter: parent.verticalCenter
+                            text: resultRow.modelData.text || ""
+                            font.pixelSize: 13
+                            font.weight: Font.DemiBold
+                            color: Qt.rgba(1, 1, 1, 0.5)
+                        }
+
+                        Text {
+                            visible: resultRow.kind === "info"
+                            anchors.centerIn: parent
+                            width: parent.width - 40
+                            horizontalAlignment: Text.AlignHCenter
+                            elide: Text.ElideRight
+                            text: resultRow.modelData.text || ""
+                            font.pixelSize: 14
+                            color: Qt.rgba(1, 1, 1, 0.5)
+                        }
+
+                        // Application
+                        Row {
+                            visible: resultRow.kind === "app"
+                            x: 14
+                            y: Math.round((win.rowHeight - 4 - height) / 2)
+                            spacing: 13
+
+                            Kirigami.Icon {
+                                width: 37
+                                height: 37
+                                source: resultRow.kind === "app" ? resultRow.modelData.app.icon : ""
+                            }
+
+                            Column {
+                                anchors.verticalCenter: parent.verticalCenter
+                                Text {
+                                    text: resultRow.kind === "app" ? resultRow.modelData.app.name : ""
+                                    font.pixelSize: 16
+                                    color: "white"
+                                }
+                                Text {
+                                    visible: text.length > 0
+                                    text: resultRow.kind === "app" ? resultRow.modelData.app.genericName : ""
+                                    font.pixelSize: 13
+                                    color: Qt.rgba(1, 1, 1, 0.5)
+                                }
+                            }
+                        }
+
+                        // Fichier
+                        Row {
+                            visible: resultRow.kind === "file"
+                            x: 12
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 12
+
+                            Kirigami.Icon {
+                                width: 34
+                                height: 34
+                                source: resultRow.kind === "file" ? resultRow.modelData.file.icon : ""
+                            }
+
+                            Column {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: resultRow.width - 80
+
+                                Text {
+                                    width: parent.width
+                                    elide: Text.ElideMiddle
+                                    text: resultRow.kind === "file" ? resultRow.modelData.file.name : ""
+                                    font.pixelSize: 15
+                                    color: "white"
+                                }
+                                Text {
+                                    width: parent.width
+                                    elide: Text.ElideMiddle
+                                    text: resultRow.kind === "file" ? resultRow.modelData.file.directory : ""
+                                    font.pixelSize: 12
+                                    color: Qt.rgba(1, 1, 1, 0.5)
+                                }
+                            }
+                        }
+
+                        // Presse-papiers
+                        Row {
+                            visible: resultRow.kind === "clip"
+                            x: 14
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 12
+
+                            SpotlightGlyph {
+                                anchors.verticalCenter: parent.verticalCenter
+                                kind: "clipboard"
+                                size: 22
+                                color: Qt.rgba(1, 1, 1, 0.6)
+                            }
+
                             Text {
-                                text: resultRow.kind === "app" ? resultRow.modelData.app.name : ""
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: resultRow.width - 70
+                                elide: Text.ElideRight
+                                maximumLineCount: 1
+                                text: resultRow.kind === "clip"
+                                    ? resultRow.modelData.text.replace(/\s+/g, " ").trim() : ""
+                                font.pixelSize: 15
+                                color: "white"
+                            }
+                        }
+
+                        // Calculatrice
+                        Row {
+                            visible: resultRow.kind === "calc"
+                            x: 16
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 10
+
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: resultRow.kind === "calc" ? resultRow.modelData.text + " =" : ""
+                                font.pixelSize: 15
+                                color: Qt.rgba(1, 1, 1, 0.6)
+                            }
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: resultRow.kind === "calc" ? resultRow.modelData.value : ""
+                                font.pixelSize: 22
+                                font.weight: Font.DemiBold
+                                color: "white"
+                            }
+                        }
+
+                        // Demander à l'assistant (sans logo)
+                        Column {
+                            visible: resultRow.kind === "ai"
+                            x: 22
+                            y: Math.round((win.rowHeight - 4 - height) / 2)
+                            width: resultRow.width - 44
+
+                            Text {
+                                text: win.chat ? i18n("Ask %1", win.chat.providerName(win.chat.activeProvider)) : ""
                                 font.pixelSize: 16
                                 color: "white"
                             }
                             Text {
-                                visible: text.length > 0
-                                text: resultRow.kind === "app" ? resultRow.modelData.app.genericName : ""
-                                font.pixelSize: 13
-                                color: Qt.rgba(1, 1, 1, 0.5)
-                            }
-                        }
-                    }
-
-                    // Fichier
-                    Row {
-                        visible: resultRow.kind === "file"
-                        x: 12
-                        anchors.verticalCenter: parent.verticalCenter
-                        spacing: 12
-
-                        Kirigami.Icon {
-                            width: 34
-                            height: 34
-                            source: resultRow.kind === "file" ? resultRow.modelData.file.icon : ""
-                        }
-
-                        Column {
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: resultRow.width - 80
-
-                            Text {
                                 width: parent.width
-                                elide: Text.ElideMiddle
-                                text: resultRow.kind === "file" ? resultRow.modelData.file.name : ""
-                                font.pixelSize: 15
-                                color: "white"
-                            }
-                            Text {
-                                width: parent.width
-                                elide: Text.ElideMiddle
-                                text: resultRow.kind === "file" ? resultRow.modelData.file.directory : ""
+                                elide: Text.ElideRight
+                                text: resultRow.kind === "ai" ? resultRow.modelData.text : ""
                                 font.pixelSize: 12
                                 color: Qt.rgba(1, 1, 1, 0.5)
                             }
                         }
-                    }
 
-                    // Presse-papiers
-                    Row {
-                        visible: resultRow.kind === "clip"
-                        x: 14
-                        anchors.verticalCenter: parent.verticalCenter
-                        spacing: 12
+                        MouseArea {
+                            id: rowMouse
 
-                        SpotlightGlyph {
-                            anchors.verticalCenter: parent.verticalCenter
-                            kind: "clipboard"
-                            size: 22
-                            color: Qt.rgba(1, 1, 1, 0.6)
-                        }
-
-                        Text {
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: resultRow.width - 70
-                            elide: Text.ElideRight
-                            maximumLineCount: 1
-                            text: resultRow.kind === "clip"
-                                ? resultRow.modelData.text.replace(/\s+/g, " ").trim() : ""
-                            font.pixelSize: 15
-                            color: "white"
-                        }
-                    }
-
-                    // Calculatrice
-                    Row {
-                        visible: resultRow.kind === "calc"
-                        x: 16
-                        anchors.verticalCenter: parent.verticalCenter
-                        spacing: 10
-
-                        Text {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: resultRow.kind === "calc" ? resultRow.modelData.text + " =" : ""
-                            font.pixelSize: 15
-                            color: Qt.rgba(1, 1, 1, 0.6)
-                        }
-                        Text {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: resultRow.kind === "calc" ? resultRow.modelData.value : ""
-                            font.pixelSize: 22
-                            font.weight: Font.DemiBold
-                            color: "white"
-                        }
-                    }
-
-                    // Demander à l'assistant (sans logo)
-                    Column {
-                        visible: resultRow.kind === "ai"
-                        x: 22
-                        y: Math.round((win.rowHeight - 4 - height) / 2)
-                        width: resultRow.width - 44
-
-                        Text {
-                            text: win.chat ? i18n("Ask %1", win.chat.providerName(win.chat.activeProvider)) : ""
-                            font.pixelSize: 16
-                            color: "white"
-                        }
-                        Text {
-                            width: parent.width
-                            elide: Text.ElideRight
-                            text: resultRow.kind === "ai" ? resultRow.modelData.text : ""
-                            font.pixelSize: 12
-                            color: Qt.rgba(1, 1, 1, 0.5)
-                        }
-                    }
-
-                    MouseArea {
-                        id: rowMouse
-
-                        anchors.fill: parent
-                        enabled: resultRow.kind !== "header" && resultRow.kind !== "info"
-                        hoverEnabled: true
-                        acceptedButtons: Qt.LeftButton | Qt.RightButton
-                        onClicked: function (mouse) {
-                            if (mouse.button === Qt.RightButton) {
-                                var point = resultRow.mapToItem(null, mouse.x, mouse.y);
-                                var entry = resultRow.modelData;
-                                if (entry.kind === "app") {
-                                    win.openContextMenu({ "kind": "app", "app": entry.app }, point.x, point.y);
-                                } else if (entry.kind === "file") {
-                                    win.openContextMenu({ "kind": "file", "file": entry.file }, point.x, point.y);
-                                } else if (entry.kind === "clip") {
-                                    win.openContextMenu({ "kind": "clip", "text": entry.text }, point.x, point.y);
+                            anchors.fill: parent
+                            enabled: resultRow.kind !== "header" && resultRow.kind !== "info"
+                            hoverEnabled: true
+                            acceptedButtons: Qt.LeftButton | Qt.RightButton
+                            onClicked: function (mouse) {
+                                if (mouse.button === Qt.RightButton) {
+                                    var point = resultRow.mapToItem(null, mouse.x, mouse.y);
+                                    var entry = resultRow.modelData;
+                                    if (entry.kind === "app") {
+                                        win.openContextMenu({ "kind": "app", "app": entry.app }, point.x, point.y);
+                                    } else if (entry.kind === "file") {
+                                        win.openContextMenu({ "kind": "file", "file": entry.file }, point.x, point.y);
+                                    } else if (entry.kind === "clip") {
+                                        win.openContextMenu({ "kind": "clip", "text": entry.text }, point.x, point.y);
+                                    }
+                                } else {
+                                    win.activateEntry(resultRow.modelData, false);
                                 }
-                            } else {
-                                win.activateEntry(resultRow.modelData, false);
                             }
                         }
                     }

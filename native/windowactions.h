@@ -60,6 +60,10 @@ public:
     // rectangle vide : toute la fenêtre.
     Q_INVOKABLE void setInputRegion(QObject *window, const QRectF &rect) const;
 
+    // Rend la mémoire graphique d'une fenêtre (images, textures) dès qu'elle
+    // est cachée ; tout est recréé à l'affichage suivant.
+    Q_INVOKABLE void releaseGraphicsWhenHidden(QObject *window) const;
+
 Q_SIGNALS:
     void interactiveForceQuitAvailableChanged();
     void virtualDesktopCreationFinished(bool succeeded);

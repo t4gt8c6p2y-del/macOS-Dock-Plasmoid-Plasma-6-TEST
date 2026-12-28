@@ -33,9 +33,22 @@ Item {
     // coin du Liquid Glass du menu d'applications.
     property real mouseU: -1
     property real mouseV: -1
+    // Rayon des coins imposé pendant une animation (-1 : celui des réglages),
+    // sans reconfigurer tout le verre à chaque image.
+    property real radiusOverride: -1
 
-    // Vrai quand le fond d'écran est chargé : le verre peut être affiché.
+    // Vrai quand le verre peut être affiché : fond d'écran chargé, ou image
+    // déjà prise (le fond d'écran peut alors avoir été libéré).
     readonly property bool ready: wallpaper.status === Image.Ready
+        || (freezes && hasImage)
+    // Le fond d'écran décodé occupe de la mémoire (processeur et carte
+    // graphique). Une fois l'image figée, il ne sert plus : il est libéré
+    // après 30 s et relu à la prise suivante.
+    property bool wallpaperReleased: false
+    // Spotlight (cfg.releaseHidden) : rien n'est gardé quand il est fermé, le
+    // fond est de toute façon différent à chaque ouverture.
+    readonly property bool wallpaperDropped: wallpaperReleased
+        || (Boolean(cfg.releaseHidden) && !windowShown)
     // Vrai si le shader du Liquid Glass n'a pas pu être chargé : GlassLayer
     // bascule alors sur le calcul par le processeur.
     property bool shaderFailed: false
@@ -106,6 +119,8 @@ Item {
             freezing = false;
             grabExpired = false;
             hasImage = false;
+            // Dock : relu pendant qu'il est caché, pour réapparaître sans délai.
+            wallpaperReleased = false;
         }
     }
 
@@ -123,8 +138,8 @@ Item {
     property bool hasImage: false
     property int freezeRetries: 0
     // L'image suit la scène en direct.
-    readonly property bool grabbing: capturing && windowShown && ready
-        && (windowsReady || grabExpired)
+    readonly property bool grabbing: capturing && windowShown
+        && wallpaper.status === Image.Ready && (windowsReady || grabExpired)
 
     // Tout ce qui change l'image : zone lue, fond d'écran et fenêtres qui la
     // touchent (dans l'ordre d'empilement).
@@ -134,7 +149,8 @@ Item {
         var right = left + Math.round(grabWidth);
         var bottom = top + Math.round(grabHeight);
         var parts = [left, top, right, bottom, String(wallpaperInfo.source),
-            wallpaperInfo.fillMode, wallpaper.status, String(cfg.underlay)];
+            wallpaperInfo.fillMode, wallpaperInfo.width, wallpaperInfo.height,
+            String(cfg.underlay)];
         var list = windows || [];
         for (var i = 0; i < list.length; ++i) {
             var w = list[i];
@@ -153,6 +169,7 @@ Item {
         if (!windowShown) {
             return;
         }
+        wallpaperReleased = false;
         freezeTimer.stop();
         freezing = false;
         freezeRetries = 0;
@@ -197,6 +214,12 @@ Item {
         interval: 1000
         running: gpu.freezes && gpu.capturing && !gpu.grabbing
         onTriggered: gpu.grabExpired = true
+    }
+    Timer {
+        interval: 30000
+        running: gpu.freezes && gpu.windowShown && gpu.hasImage
+            && !gpu.capturing && !gpu.wallpaperReleased
+        onTriggered: gpu.wallpaperReleased = true
     }
     // Jamais tout à fait 0 : un élément transparent n'est plus dessiné, et la
     // scène des fenêtres ne se mettrait plus à jour.
@@ -253,7 +276,8 @@ Item {
     readonly property int fineDiv: !blurOn || blurSigma <= 1.5 ? 1
         : (blurSigma <= 6 ? 2 : (blurSigma <= 12 ? 4
         : (blurSigma <= 24 ? 8 : 16)))
-    readonly property real cornerRadius: Number(cfg.radius || 0)
+    readonly property real cornerRadius:
+        radiusOverride >= 0 ? radiusOverride : Number(cfg.radius || 0)
     readonly property real thickness: Math.max(2, Number(cfg.thickness || 16))
     readonly property real lensStrength: Number(cfg.strength === undefined
         ? 1 : cfg.strength)
@@ -346,7 +370,8 @@ Item {
             y: -gpu.grabY
             width: gpu.wallpaperInfo.width
             height: gpu.wallpaperInfo.height
-            source: gpu.fileUrl(gpu.wallpaperInfo.source)
+            source: gpu.wallpaperDropped
+                ? "" : gpu.fileUrl(gpu.wallpaperInfo.source)
             fillMode: gpu.wallpaperInfo.fillMode
             asynchronous: true
             cache: true

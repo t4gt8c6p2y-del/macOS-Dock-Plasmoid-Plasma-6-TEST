@@ -5957,10 +5957,9 @@ PlasmoidItem {
     }
 
     // --- Fenêtres créées à la demande --------------------------------------------
-    // Siri IA et la capture d'écran sont construites quand on s'en sert, puis
-    // détruites un moment après leur fermeture : leur mémoire est rendue.
-    // Spotlight, lui, est préparé quelques secondes après le démarrage et
-    // conservé pour s'ouvrir sans attendre.
+    // Spotlight, Siri IA et la capture d'écran sont construits quand on s'en
+    // sert, puis détruits un moment après leur fermeture : leur mémoire est
+    // rendue.
     property var spotlightWindow: null
     property var screenshotWindow: null
     property var siriWindow: null
@@ -5968,17 +5967,22 @@ PlasmoidItem {
     function ensureSpotlight() {
         if (!spotlightWindow) {
             spotlightWindow = spotlightComponent.createObject(root);
+            // Fermé, il ne garde aucune image en mémoire graphique.
+            if (spotlightWindow
+                    && typeof windowActions.releaseGraphicsWhenHidden === "function") {
+                windowActions.releaseGraphicsWhenHidden(spotlightWindow);
+            }
         }
         return spotlightWindow;
     }
 
     Timer {
-        interval: 3000
-        running: true
+        interval: 120000
+        running: root.spotlightWindow !== null && root.spotlightWindow.releasable
         onTriggered: {
-            if (root.ensureSpotlight()) {
-                root.spotlightWindow.prepare();
-            }
+            root.spotlightWindow.destroy();
+            root.spotlightWindow = null;
+            memoryTrimTimer.restart();
         }
     }
 
