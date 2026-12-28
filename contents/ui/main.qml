@@ -159,6 +159,8 @@ PlasmoidItem {
     // Vitesse d'agrandissement / réduction des menus de Spotlight et de Siri IA.
     readonly property real spotlightMenuSpeed: boundedNumber(
         Plasmoid.configuration.spotlightMenuSpeed, 1, 0.25, 4)
+    readonly property real spotlightOpenSpeed: boundedNumber(
+        Plasmoid.configuration.spotlightOpenSpeed, 1, 0.25, 4)
     // Angles de tous les menus (Spotlight, Siri IA, Dock) et du surlignage de
     // l'entrée survolée (par défaut les mêmes que le menu).
     readonly property real menuCornerRadius: Math.round(boundedNumber(
@@ -6066,6 +6068,7 @@ PlasmoidItem {
             menuChroma: root.spotlightMenuChroma
             menuSpec: root.spotlightMenuSpec
             menuAnimationSpeed: root.spotlightMenuSpeed
+            openAnimationSpeed: root.spotlightOpenSpeed
             menuCornerRadius: root.menuCornerRadius
             menuItemCornerRadius: root.menuItemCornerRadius
             uiGlassBlur: root.glassUiBlur

@@ -1730,3 +1730,6 @@ msgstr "Autoriser la création de dossiers en déposant une icône sur une autre
 #: contents/ui/ConfigGeneral.qml
 msgid "When turned off, dragging an icon onto another only moves it: no folder is created and nothing is added to a folder. Existing folders stay as they are."
 msgstr "Désactivé, glisser une icône sur une autre ne fait que la déplacer : aucun dossier n’est créé et rien n’est ajouté à un dossier. Les dossiers existants restent tels quels."
+
+msgid "Opening animation speed:"
+msgstr "Vitesse de l'animation d'ouverture :"

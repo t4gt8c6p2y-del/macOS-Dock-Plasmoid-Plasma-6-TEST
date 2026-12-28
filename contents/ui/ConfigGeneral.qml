@@ -171,6 +171,7 @@ KCM.SimpleKCM {
     property alias cfg_spotlightMenuChroma: spotlightMenuChromaSlider.value
     property alias cfg_spotlightMenuSpec: spotlightMenuSpecSlider.value
     property alias cfg_spotlightMenuSpeed: spotlightMenuSpeedSlider.value
+    property alias cfg_spotlightOpenSpeed: spotlightOpenSpeedSlider.value
     property alias cfg_menuCornerRadius: menuCornerRadiusSlider.value
     property alias cfg_menuItemRadiusSame: menuItemRadiusSameCheck.checked
     property alias cfg_menuItemCornerRadius: menuItemCornerRadiusSlider.value
@@ -284,6 +285,7 @@ KCM.SimpleKCM {
     property real cfg_spotlightMenuChromaDefault: 0.3
     property real cfg_spotlightMenuSpecDefault: 0.7
     property real cfg_spotlightMenuSpeedDefault: 1.0
+    property real cfg_spotlightOpenSpeedDefault: 1.0
     property int cfg_menuCornerRadiusDefault: 14
     property bool cfg_menuItemRadiusSameDefault: false
     property int cfg_menuItemCornerRadiusDefault: 10
@@ -350,6 +352,7 @@ KCM.SimpleKCM {
         "spotlightMenuRefraction": [0, 300], "spotlightMenuIor": [1, 4],
         "spotlightMenuChroma": [0, 1], "spotlightMenuSpec": [0, 1],
         "spotlightMenuSpeed": [0.25, 4],
+        "spotlightOpenSpeed": [0.25, 4],
         // Angles des menus et du surlignage de l'entrée survolée.
         "menuCornerRadius": [4, 40], "menuItemCornerRadius": [0, 20]
     })
@@ -359,7 +362,8 @@ KCM.SimpleKCM {
         "spotlightLiveBackdrop", "spotlightGlassTint", "spotlightGlassDarken",
         "spotlightBorderStrength", "spotlightBorderWidth",
         "spotlightMenuBlur", "spotlightMenuThickness", "spotlightMenuRefraction",
-        "spotlightMenuIor", "spotlightMenuChroma", "spotlightMenuSpec", "spotlightMenuSpeed"
+        "spotlightMenuIor", "spotlightMenuChroma", "spotlightMenuSpec", "spotlightMenuSpeed",
+        "spotlightOpenSpeed"
     ]
     readonly property var styleBooleanKeys: [
         "useThemeBackground", "hideOnMaximized", "windowsAvoidDock", "showFolderView",
@@ -2278,6 +2282,29 @@ KCM.SimpleKCM {
 
                     Kirigami.FormData.label: i18n("Windows in the glass:")
                     text: i18n("Show the windows behind the Spotlight through the glass and the border")
+                }
+
+                RowLayout {
+                    Kirigami.FormData.label: i18n("Opening animation speed:")
+
+                    QQC2.Slider {
+                        id: spotlightOpenSpeedSlider
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: configPage.sliderWidth
+                        from: 0.25
+                        to: 3
+                        stepSize: 0.05
+                        live: true
+                    }
+
+                    QQC2.Label {
+                        // Largeur fixe : une valeur qui change de longueur (9 → 10 px)
+                        // ne doit pas faire bouger toute la page.
+                        Layout.minimumWidth: configPage.valueLabelWidth
+                        Layout.preferredWidth: configPage.valueLabelWidth
+                        horizontalAlignment: Text.AlignRight
+                        text: "×" + spotlightOpenSpeedSlider.value.toFixed(2)
+                    }
                 }
 
                 Kirigami.Separator {

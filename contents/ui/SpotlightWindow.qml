@@ -68,6 +68,8 @@ Window {
     property real menuChroma: 0.3
     property real menuSpec: 0.7
     property real menuAnimationSpeed: 1
+    // Vitesse de l'ouverture « goutte d'eau » (réglage de l'onglet Spotlight).
+    property real openAnimationSpeed: 1
     // Angles des menus et du surlignage de l'entrée survolée (réglages de Spotlight).
     property real menuCornerRadius: 14
     property real menuItemCornerRadius: 10
@@ -233,7 +235,7 @@ Window {
         property: "dropProgress"
         from: 0
         to: 1
-        duration: Math.round(520 / Math.max(0.25, win.menuAnimationSpeed))
+        duration: Math.round(520 / Math.max(0.25, win.openAnimationSpeed))
     }
 
     // L'animation part à la première image affichée : préparer la fenêtre peut
