@@ -63,8 +63,6 @@ Item {
     // Kirigami.Units.toolTipDelay und damit länger als die Aufklapp-Verzögerung.
     property bool suppressTooltip: false
     property bool anyPreviewOpen: false
-    property bool isAppGroup: false
-    property var groupPreviewItems: []
 
     property bool progressVisible: false
     property real progressValue: 0.0
@@ -78,6 +76,28 @@ Item {
     signal recentShareClicked()
 
     readonly property real scaledSize: baseSize * currentScale
+
+    // Grossissement maximal (donné par le Dock). Tant que la taille bouge,
+    // l'icône est dessinée une seule fois à cette grande taille puis réduite ;
+    // immobile, elle est redessinée à sa taille exacte.
+    property real maxIconScale: 1.0
+    property bool iconSharp: true
+    readonly property real iconRenderSize: iconSharp
+        ? scaledSize : Math.max(scaledSize, baseSize * maxIconScale)
+
+    onCurrentScaleChanged: {
+        if (maxIconScale > 1.0) {
+            iconSharp = false;
+            iconSharpTimer.restart();
+        }
+    }
+
+    Timer {
+        id: iconSharpTimer
+
+        interval: 150
+        onTriggered: root.iconSharp = true
+    }
 
     // --- Vergroesserungs-Feder ------------------------------------------
     // Qt's SpringAnimation integriert auf einem festen 16-ms-Raster: sie
@@ -749,22 +769,14 @@ Item {
         }
 
         Kirigami.Icon {
-            anchors.fill: parent
-            anchors.margins: 0
+            anchors.centerIn: parent
+            anchors.alignWhenCentered: false
+            width: root.iconRenderSize
+            height: root.iconRenderSize
+            scale: root.scaledSize / Math.max(1, root.iconRenderSize)
             source: root.appIcon || "application-x-executable"
             roundToIconSize: false
             smooth: true
-            visible: !root.isAppGroup
-        }
-
-        Loader {
-            anchors.fill: parent
-            active: root.isAppGroup
-            sourceComponent: Component {
-                AppGroupIcon {
-                    previewItems: root.groupPreviewItems
-                }
-            }
         }
 
         Loader {

@@ -121,18 +121,10 @@ KCM.SimpleKCM {
     property alias cfg_launchBounceHeight: launchBounceHeightSlider.value
     property alias cfg_dockRevealDuration: dockRevealDurationSlider.value
     property alias cfg_dockHideDuration: dockHideDurationSlider.value
-    property alias cfg_appGroupPopupDuration:
-        appGroupPopupDurationSlider.value
-    property alias cfg_appGroupPopupOvershoot:
-        appGroupPopupOvershootSlider.value
     property alias cfg_folderHoverScale: folderHoverScaleSlider.value
     property alias cfg_showFolderView: showFolderViewCheckBox.checked
     property alias cfg_autoOpenFolderWithOpenDocument:
         autoOpenFolderWithOpenDocumentCheckBox.checked
-    property alias cfg_autoOpenAppGroupWithRunningApp:
-        autoOpenAppGroupWithRunningAppCheckBox.checked
-    property alias cfg_allowAppGroups: allowAppGroupsCheckBox.checked
-    property alias cfg_appGroupViewMode: appGroupViewModeCombo.currentIndex
     property alias cfg_folderUrl: folderUrlField.text
     property var cfg_folderUrls: []
     property var cfg_userSeparators: []
@@ -197,7 +189,6 @@ KCM.SimpleKCM {
     // Onglet « Prompts » : chaque entrée est un JSON { icon, image, title, text }.
     property var cfg_aiPrompts: []
     property var cfg_launchers: []
-    property var cfg_appGroups: []
 
     // Plasma setzt zu jedem Konfigurationsschluessel nicht nur cfg_<key>,
     // sondern auch cfg_<key>Default auf dieser Seite. Fehlen die Deklarationen,
@@ -249,15 +240,10 @@ KCM.SimpleKCM {
     property int cfg_launchBounceHeightDefault: 8
     property int cfg_dockRevealDurationDefault: 140
     property int cfg_dockHideDurationDefault: 160
-    property int cfg_appGroupPopupDurationDefault: 180
-    property real cfg_appGroupPopupOvershootDefault: 1.35
     property real cfg_folderHoverScaleDefault: 1.06
     property bool cfg_showFolderViewDefault: true
     property string cfg_folderUrlDefault: ""
     property bool cfg_autoOpenFolderWithOpenDocumentDefault: true
-    property bool cfg_autoOpenAppGroupWithRunningAppDefault: true
-    property bool cfg_allowAppGroupsDefault: true
-    property int cfg_appGroupViewModeDefault: 1
     property var cfg_folderUrlsDefault: []
     property var cfg_userSeparatorsDefault: []
     property bool cfg_showTrashDefault: true
@@ -309,7 +295,6 @@ KCM.SimpleKCM {
     property string cfg_customAiKeyDefault: ""
     property string cfg_customAiModelDefault: ""
     property var cfg_aiPromptsDefault: []
-    property var cfg_appGroupsDefault: []
     property var cfg_launchersDefault: []
 
     // Accepted for compatibility with the configuration page instance that
@@ -338,10 +323,9 @@ KCM.SimpleKCM {
         "launchAnimation": [0, 1], "magnificationSpring": [20, 60],
         "magnificationDamping": [0.2, 1], "clickBounceHeight": [0, 16],
         "launchBounceHeight": [0, 24], "dockRevealDuration": [60, 400],
-        "dockHideDuration": [60, 400], "appGroupPopupDuration": [60, 400],
+        "dockHideDuration": [60, 400],
         "maximizedRevealDelay": [0, 2000],
-        "appGroupPopupOvershoot": [0, 3], "folderHoverScale": [1, 1.2],
-        "appGroupViewMode": [0, 1],
+        "folderHoverScale": [1, 1.2],
         "powerButtonPosition": [0, 1], "desktopSwitcherPosition": [0, 1],
         "desktopSwitcherLabelMode": [0, 1],
         // Onglet « Spotlight » : teinte, assombrissement et liseré.
@@ -367,7 +351,7 @@ KCM.SimpleKCM {
     ]
     readonly property var styleBooleanKeys: [
         "useThemeBackground", "hideOnMaximized", "windowsAvoidDock", "showFolderView",
-        "autoOpenFolderWithOpenDocument", "autoOpenAppGroupWithRunningApp", "allowAppGroups",
+        "autoOpenFolderWithOpenDocument",
         "showTrash", "showRemovableVolumes", "openRemovableVolumesInNewTab",
         "showDesktopSwitcher", "showPowerButton", "showProgressIndicators",
         "showKdeConnectRecentShares", "perDesktopDock",
@@ -391,11 +375,11 @@ KCM.SimpleKCM {
     readonly property var styleAiBooleanKeys: ["geminiWebSearch", "siriSidebarBlur"]
     readonly property var styleAiStringKeys: ["geminiModel", "groqModel", "glmModel",
         "glmBaseUrl", "customAiName", "customAiUrl", "customAiModel"]
-    // Contenu du Dock (icônes épinglées, groupes, dossiers) : copié et collé
+    // Contenu du Dock (icônes épinglées, dossiers) : copié et collé
     // avec le style, mais jamais touché par la réinitialisation.
     // spotlightFavorites : les applications mises en favoris dans le menu
     // d'applications du Spotlight.
-    readonly property var contentListKeys: ["launchers", "appGroups", "folderUrls",
+    readonly property var contentListKeys: ["launchers", "folderUrls",
         "userSeparators", "spotlightFavorites", "aiPrompts"]
 
     function effectiveStyleValue(key) {
@@ -1698,53 +1682,6 @@ KCM.SimpleKCM {
                 }
 
                 RowLayout {
-                    Kirigami.FormData.label: i18n("Group popup duration:")
-
-                    QQC2.Slider {
-                        id: appGroupPopupDurationSlider
-                        Layout.fillWidth: true
-                        Layout.preferredWidth: configPage.sliderWidth
-                        from: 60
-                        to: 400
-                        stepSize: 10
-                        live: true
-                    }
-
-                    QQC2.Label {
-                        // Largeur fixe : une valeur qui change de longueur (9 → 10 px)
-                        // ne doit pas faire bouger toute la page.
-                        Layout.minimumWidth: configPage.valueLabelWidth
-                        Layout.preferredWidth: configPage.valueLabelWidth
-                        horizontalAlignment: Text.AlignRight
-                        text: Math.round(appGroupPopupDurationSlider.value)
-                            + i18n(" ms")
-                    }
-                }
-
-                RowLayout {
-                    Kirigami.FormData.label: i18n("Group popup bounce:")
-
-                    QQC2.Slider {
-                        id: appGroupPopupOvershootSlider
-                        Layout.fillWidth: true
-                        Layout.preferredWidth: configPage.sliderWidth
-                        from: 0.0
-                        to: 3.0
-                        stepSize: 0.05
-                        live: true
-                    }
-
-                    QQC2.Label {
-                        // Largeur fixe : une valeur qui change de longueur (9 → 10 px)
-                        // ne doit pas faire bouger toute la page.
-                        Layout.minimumWidth: configPage.valueLabelWidth
-                        Layout.preferredWidth: configPage.valueLabelWidth
-                        horizontalAlignment: Text.AlignRight
-                        text: appGroupPopupOvershootSlider.value.toFixed(2)
-                    }
-                }
-
-                RowLayout {
                     Kirigami.FormData.label: i18n("Folder hover zoom:")
 
                     QQC2.Slider {
@@ -1805,19 +1742,6 @@ KCM.SimpleKCM {
                         leftPadding: Kirigami.Units.largeSpacing + Kirigami.Units.smallSpacing
                         enabled: showFolderViewCheckBox.checked
                         visible: showFolderViewCheckBox.checked
-                    }
-
-                    QQC2.CheckBox {
-                        id: allowAppGroupsCheckBox
-                        text: i18n("Allow creating folders by dropping an icon onto another")
-
-                        QQC2.ToolTip.visible: hovered
-                        QQC2.ToolTip.text: i18n("When turned off, dragging an icon onto another only moves it: no folder is created and nothing is added to a folder. Existing folders stay as they are.")
-                    }
-
-                    QQC2.CheckBox {
-                        id: autoOpenAppGroupWithRunningAppCheckBox
-                        text: i18n("Open app group on hover when one of its apps is running")
                     }
 
                     QQC2.CheckBox {
@@ -1980,15 +1904,6 @@ KCM.SimpleKCM {
                 Item {
                     Kirigami.FormData.isSection: true
                     Kirigami.FormData.label: i18n("View layouts")
-                }
-
-                QQC2.ComboBox {
-                    id: appGroupViewModeCombo
-
-                    Kirigami.FormData.label: i18n("App group layout:")
-                    Layout.fillWidth: true
-                    Layout.maximumWidth: Kirigami.Units.gridUnit * 20
-                    model: [i18n("List View"), i18n("Grid View")]
                 }
 
                 QQC2.ComboBox {

@@ -11,18 +11,6 @@ TestCase {
         ConfigGeneral {}
     }
 
-    function test_acceptsPersistedAppGroups() {
-        failOnWarning(
-            /ConfigGeneral does not have a property called cfg_appGroups/);
-
-        var groups = ["{\"id\":\"assistants\"}"];
-        var config = createTemporaryObject(configComponent, this, {
-            cfg_appGroups: groups
-        });
-        verify(config);
-        compare(config.cfg_appGroups, groups);
-    }
-
     function test_acceptsAnimationConfiguration() {
         failOnWarning(
             /ConfigGeneral does not have a property called cfg_magnificationSpring/);
@@ -40,10 +28,6 @@ TestCase {
             cfg_dockRevealDurationDefault: 140,
             cfg_dockHideDuration: 250,
             cfg_dockHideDurationDefault: 160,
-            cfg_appGroupPopupDuration: 280,
-            cfg_appGroupPopupDurationDefault: 180,
-            cfg_appGroupPopupOvershoot: 1.5,
-            cfg_appGroupPopupOvershootDefault: 1.35,
             cfg_folderHoverScale: 1.08,
             cfg_folderHoverScaleDefault: 1.06
         });
@@ -54,8 +38,6 @@ TestCase {
         compare(config.cfg_launchBounceHeight, 10);
         compare(config.cfg_dockRevealDuration, 220);
         compare(config.cfg_dockHideDuration, 250);
-        compare(config.cfg_appGroupPopupDuration, 280);
-        compare(config.cfg_appGroupPopupOvershoot, 1.5);
         compare(config.cfg_folderHoverScale, 1.08);
     }
 
@@ -89,18 +71,5 @@ TestCase {
         verify(config);
         compare(config.cfg_autoOpenFolderWithOpenDocument, false);
         compare(config.cfg_autoOpenFolderWithOpenDocumentDefault, true);
-    }
-
-    function test_acceptsAppGroupAutoOpenConfiguration() {
-        failOnWarning(
-            /ConfigGeneral does not have a property called cfg_autoOpenAppGroupWithRunningApp/);
-
-        var config = createTemporaryObject(configComponent, this, {
-            cfg_autoOpenAppGroupWithRunningApp: false,
-            cfg_autoOpenAppGroupWithRunningAppDefault: true
-        });
-        verify(config);
-        compare(config.cfg_autoOpenAppGroupWithRunningApp, false);
-        compare(config.cfg_autoOpenAppGroupWithRunningAppDefault, true);
     }
 }

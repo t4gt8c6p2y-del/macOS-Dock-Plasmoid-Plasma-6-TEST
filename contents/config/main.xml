@@ -164,12 +164,6 @@
     <entry name="dockHideDuration" type="Int">
       <default>160</default>
     </entry>
-    <entry name="appGroupPopupDuration" type="Int">
-      <default>180</default>
-    </entry>
-    <entry name="appGroupPopupOvershoot" type="Double">
-      <default>1.35</default>
-    </entry>
     <entry name="folderHoverScale" type="Double">
       <default>1.06</default>
     </entry>
@@ -185,18 +179,6 @@
     </entry>
     <entry name="autoOpenFolderWithOpenDocument" type="Bool">
       <default>true</default>
-    </entry>
-    <!-- Créer des dossiers (groupes d'applications) en déposant une icône sur une
-         autre. Désactivé : plus aucun dossier ne se crée ni ne s'agrandit au
-         glisser-déposer ; les dossiers existants restent. -->
-    <entry name="allowAppGroups" type="Bool">
-      <default>true</default>
-    </entry>
-    <entry name="autoOpenAppGroupWithRunningApp" type="Bool">
-      <default>true</default>
-    </entry>
-    <entry name="appGroupViewMode" type="Int">
-      <default>1</default>
     </entry>
     <entry name="folderUrls" type="StringList"/>
     <!-- Séparateurs ajoutés par l'utilisateur : identité de l'icône qui précède. -->
@@ -231,13 +213,6 @@
     <entry name="showKdeConnectRecentShares" type="Bool">
       <default>true</default>
     </entry>
-    <!--
-      Each entry is a versioned JSON object. Keeping groups separate from the
-      TaskManager launcher list preserves Plasma's native task activation and
-      window tracking while allowing several launcher rows to share one visual
-      Dock slot.
-    -->
-    <entry name="appGroups" type="StringList"/>
     <entry name="launchers" type="StringList"/>
 
     <!--

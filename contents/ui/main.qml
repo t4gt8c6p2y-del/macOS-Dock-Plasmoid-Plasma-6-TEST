@@ -269,10 +269,6 @@ PlasmoidItem {
     // le Dock caché (fenêtre agrandie) s'affiche.
     readonly property int maximizedRevealDelay: Math.round(boundedNumber(
         Plasmoid.configuration.maximizedRevealDelay, 0, 0, 2000))
-    readonly property int appGroupPopupDuration: Math.round(boundedNumber(
-        Plasmoid.configuration.appGroupPopupDuration, 180, 60, 400))
-    readonly property real appGroupPopupOvershoot: boundedNumber(
-        Plasmoid.configuration.appGroupPopupOvershoot, 1.35, 0, 3)
     readonly property real folderHoverScale: boundedNumber(
         Plasmoid.configuration.folderHoverScale, 1.06, 1.0, 1.2)
     readonly property bool showFolderView:
@@ -282,12 +278,6 @@ PlasmoidItem {
         Plasmoid.configuration.autoOpenFolderWithOpenDocument === undefined
             ? true
             : Boolean(Plasmoid.configuration.autoOpenFolderWithOpenDocument)
-    readonly property bool autoOpenAppGroupWithRunningApp:
-        Plasmoid.configuration.autoOpenAppGroupWithRunningApp === undefined
-            ? true
-            : Boolean(Plasmoid.configuration.autoOpenAppGroupWithRunningApp)
-    readonly property int appGroupViewMode: Math.round(boundedNumber(
-        Plasmoid.configuration.appGroupViewMode, 1, 0, 1))
     readonly property bool showTrash:
         Plasmoid.configuration.showTrash === undefined
             ? true : Boolean(Plasmoid.configuration.showTrash)
@@ -346,13 +336,10 @@ PlasmoidItem {
     readonly property real maximumIconSize: baseIconSize * maxScale
     readonly property int taskCount: tasksModel.count
     property int taskLayoutRevision: 0
-    readonly property var appGroups:
-        parseAppGroups(Plasmoid.configuration.appGroups || [])
     readonly property var taskLayout: {
         // QAbstractItemModel role changes are not directly observable from a
         // JavaScript helper. This revision makes the layout binding explicit.
         void taskLayoutRevision;
-        void appGroups;
         var launcherUrls = [];
         var appIds = [];
         for (var row = 0; row < taskCount; ++row) {
@@ -360,7 +347,7 @@ PlasmoidItem {
             appIds.push(String(taskRole(modelIndex(row),
                 TaskManager.AbstractTasksModel.AppId) || ""));
         }
-        return AppGroupStore.buildLayout(launcherUrls, appGroups, appIds);
+        return AppGroupStore.buildLayout(launcherUrls, [], appIds);
     }
     readonly property int taskVisualCount:
         taskLayout.modelByVisual.length
@@ -804,11 +791,6 @@ PlasmoidItem {
     property bool folderPopupOpenPending: false
     property bool folderPopupAutoOpened: false
     property bool autoOpenedFolderHovered: false
-    property bool appGroupPopupCountedAsOpen: false
-    property bool appGroupPopupOpenPending: false
-    property bool appGroupPopupAutoOpened: false
-    property bool autoOpenedAppGroupHovered: false
-    property string activeAppGroupId: ""
     property bool folderDropActive: false
     property url activeFolderUrl: configuredFolderUrl
     property bool desktopCreationPending: false
@@ -1344,21 +1326,20 @@ PlasmoidItem {
             folderPopup.dismiss(true);
         }
         activeFolderUrl = targetUrl;
-        folderModel.url = targetUrl;
+        folderListingTimer.stop();
+        folderPopupOpenPending = false;
+        prepareFolderModel(targetUrl);
         revealDock();
         overlayOpen = true;
         folderPopup.visualParent = visualParent;
-        if (!folderPopupOpenPending) {
-            folderPopupOpenPending = true;
-            Qt.callLater(runScheduledFolderPopupOpen);
-        }
+        folderPopupOpenPending = true;
+        Qt.callLater(runScheduledFolderPopupOpen);
     }
 
     function toggleFolderPopup(folderUrl, visualParent) {
         var targetUrl = String(folderUrl || configuredFolderUrl);
         var sameTarget = comparableFolderUrl(activeFolderUrl)
             === comparableFolderUrl(targetUrl);
-        closeAppGroupPopup();
         if (((folderPopup.visible && folderPopup.expanded)
                 || folderPopupOpenPending) && sameTarget) {
             closeFolderPopup();
@@ -1377,7 +1358,6 @@ PlasmoidItem {
                     === comparableFolderUrl(targetUrl)) {
             return;
         }
-        closeAppGroupPopup();
         folderPopupAutoOpened = true;
         autoOpenedFolderHovered = true;
         openFolderPopup(targetUrl, visualParent);
@@ -1404,7 +1384,31 @@ PlasmoidItem {
         }
     }
 
+    // Le dossier n'est lu que lorsqu'on ouvre l'éventail, puis la liste est
+    // libérée peu après la fermeture (voir folderModelReleaseTimer).
+    function prepareFolderModel(targetUrl) {
+        folderModelReleaseTimer.stop();
+        if (!activeFolderModel) {
+            activeFolderModel = folderModelComponent.createObject(root,
+                { "url": targetUrl });
+        } else {
+            activeFolderModel.url = targetUrl;
+        }
+    }
+
     function runScheduledFolderPopupOpen() {
+        // La lecture prend quelques millisecondes : l'éventail l'attend pour
+        // s'ouvrir déjà rempli (au plus folderListingTimer.interval).
+        if (folderPopupOpenPending && activeFolderModel
+                && activeFolderModel.status !== Folder.FolderModel.Ready) {
+            folderListingTimer.start();
+            return;
+        }
+        showPendingFolderPopup();
+    }
+
+    function showPendingFolderPopup() {
+        folderListingTimer.stop();
         if (!folderPopupOpenPending) {
             return;
         }
@@ -1418,112 +1422,12 @@ PlasmoidItem {
         folderPopupOpenPending = false;
         folderPopupAutoOpened = false;
         autoOpenedFolderHovered = false;
+        folderListingTimer.stop();
         if (folderPopup.visible) {
             folderPopup.dismiss(false);
+        } else {
+            folderModelReleaseTimer.restart();
         }
-    }
-
-    function toggleAppGroupPopup(groupId, visualParent) {
-        var group = appGroupById(groupId);
-        if (!group) {
-            return;
-        }
-        var sameTarget = activeAppGroupId === group.id;
-        if ((appGroupPopup.visible || appGroupPopupOpenPending)
-                && sameTarget) {
-            closeAppGroupPopup();
-            return;
-        }
-        closeFolderPopup();
-        if (appGroupPopup.visible) {
-            appGroupPopup.hidePopup();
-        }
-        appGroupPopupAutoOpened = false;
-        autoOpenedAppGroupHovered = false;
-        activeAppGroupId = group.id;
-        appGroupPopup.groupId = group.id;
-        appGroupPopup.groupName = group.name;
-        appGroupPopup.members = groupRuntimeMembers(group, true);
-        appGroupPopup.visualParent = visualParent;
-        revealDock();
-        overlayOpen = true;
-        if (!appGroupPopupOpenPending) {
-            appGroupPopupOpenPending = true;
-            Qt.callLater(runScheduledAppGroupPopupOpen);
-        }
-    }
-
-    function runScheduledAppGroupPopupOpen() {
-        if (!appGroupPopupOpenPending) {
-            return;
-        }
-        appGroupPopupOpenPending = false;
-        if (appGroupById(activeAppGroupId)
-                && appGroupPopup.visualParent) {
-            appGroupPopup.showPopup();
-        }
-    }
-
-    // Vom Überfahren ausgelöster Weg. Schaltet bewusst nicht um: ist die
-    // Gruppe schon offen, bleibt sie offen.
-    function autoOpenAppGroupPopup(groupId, visualParent) {
-        var group = appGroupById(groupId);
-        if (!group) {
-            return;
-        }
-        if ((appGroupPopup.visible || appGroupPopupOpenPending)
-                && activeAppGroupId === group.id) {
-            return;
-        }
-        // Erst öffnen, dann markieren: der Öffnungsweg setzt die Marke
-        // zurück, damit ein Klick nie als automatisch geöffnet gilt.
-        toggleAppGroupPopup(group.id, visualParent);
-        appGroupPopupAutoOpened = true;
-        autoOpenedAppGroupHovered = true;
-    }
-
-    // Wie bei den Ordnern: eine automatisch aufgegangene Gruppe verschwindet
-    // wieder, sobald der Zeiger das Symbol verlässt. Eine angeklickte bleibt
-    // stehen, solange der Zeiger irgendwo im Dock ist.
-    function noteAppGroupItemHover(groupId, hovered) {
-        var isAutoOpenedGroup = appGroupPopupAutoOpened
-            && activeAppGroupId === groupId;
-        if (hovered) {
-            if (isAutoOpenedGroup) {
-                autoOpenedAppGroupHovered = true;
-                appGroupPopupCloseTimer.stop();
-            }
-            return;
-        }
-        if (isAutoOpenedGroup) {
-            autoOpenedAppGroupHovered = false;
-            appGroupPopupCloseTimer.restart();
-        }
-    }
-
-    function closeAppGroupPopup() {
-        appGroupPopupOpenPending = false;
-        appGroupPopupAutoOpened = false;
-        autoOpenedAppGroupHovered = false;
-        if (appGroupPopup.visible) {
-            appGroupPopup.hidePopup();
-        }
-    }
-
-    function updateActiveAppGroupPopup() {
-        if (!activeAppGroupId
-                || (!appGroupPopup.visible
-                    && !appGroupPopupOpenPending)) {
-            return;
-        }
-        var group = appGroupById(activeAppGroupId);
-        if (!group) {
-            closeAppGroupPopup();
-            activeAppGroupId = "";
-            return;
-        }
-        appGroupPopup.groupName = group.name;
-        appGroupPopup.members = groupRuntimeMembers(group, true);
     }
 
     function updateTrashCount() {
@@ -1664,8 +1568,7 @@ PlasmoidItem {
     // Renvoie vrai si au moins un menu a été fermé (voir zoomSuppressed).
     function dismissForeignPopups() {
         if (openMenuCount > 0 || openPreviewCount > 0
-                || folderPopup.visible || folderPopupOpenPending
-                || appGroupPopup.visible || appGroupPopupOpenPending) {
+                || folderPopup.visible || folderPopupOpenPending) {
             return false;
         }
         return windowActions.closeForeignPopups() > 0;
@@ -1788,7 +1691,6 @@ PlasmoidItem {
     function closeTransientUi() {
         closeOpenContextMenu();
         closeFolderPopup();
-        closeAppGroupPopup();
         closeTaskPreviewsIn(baseRepeater);
         closeTaskPreviewsIn(overlayRepeater);
         closeAuxiliaryPreviewsIn(folderOverlayRepeater);
@@ -2603,17 +2505,6 @@ PlasmoidItem {
         return AppGroupStore.normalizeLauncherUrl(value);
     }
 
-    function parseAppGroups(serializedGroups) {
-        return AppGroupStore.parse(serializedGroups,
-            i18n("Application"), i18n("Group"));
-    }
-
-    function saveAppGroups(groups) {
-        Plasmoid.configuration.appGroups =
-            AppGroupStore.serialize(groups);
-        scheduleTaskLayoutRefresh();
-    }
-
     function launcherUrlAtTaskRow(row) {
         if (!taskModelReady || row < 0 || row >= taskCount) {
             return "";
@@ -2626,44 +2517,6 @@ PlasmoidItem {
             || "");
     }
 
-    function appGroupForLauncher(launcherUrl) {
-        return AppGroupStore.findGroupForLauncher(
-            appGroups, launcherUrl);
-    }
-
-    function appGroupById(groupId) {
-        return AppGroupStore.findGroupById(appGroups, groupId);
-    }
-
-    function appGroupMemberForLauncher(launcherUrl) {
-        var target = normalizedLauncherUrl(launcherUrl);
-        var group = appGroupForLauncher(target);
-        if (!group) {
-            return null;
-        }
-        for (var index = 0; index < group.members.length; ++index) {
-            if (normalizedLauncherUrl(group.members[index].launcher)
-                    === target) {
-                return group.members[index];
-            }
-        }
-        return null;
-    }
-
-    function appGroupForTask(row, launcherTarget, appId) {
-        var launcher = normalizedLauncherUrl(launcherTarget);
-        if (!launcher) {
-            launcher = launcherUrlAtTaskRow(row);
-        }
-        return AppGroupStore.findGroupForIdentity(
-            appGroups, launcher, appId);
-    }
-
-    function appGroupIdForTask(row) {
-        return row >= 0 && row < taskLayout.groupIdByRow.length
-            ? taskLayout.groupIdByRow[row] : "";
-    }
-
     function stableVisualIndexForModelIndex(row) {
         return row >= 0 && row < taskLayout.visualByRow.length
             ? taskLayout.visualByRow[row] : -1;
@@ -2673,10 +2526,6 @@ PlasmoidItem {
         return visualIndex >= 0
             && visualIndex < taskLayout.modelByVisual.length
             ? taskLayout.modelByVisual[visualIndex] : -1;
-    }
-
-    function isAppGroupLeaderTask(row, groupId) {
-        return AppGroupStore.isLeader(taskLayout, row, groupId);
     }
 
     function taskDelegateForRow(row) {
@@ -2744,291 +2593,15 @@ PlasmoidItem {
             taskLayout, launcherUrl, appId);
     }
 
-    function groupRuntimeMembers(group, includeWindows) {
-        void taskLayoutRevision;
-        var result = [];
-        if (!group || !group.members) {
-            return result;
-        }
-        for (var index = 0; index < group.members.length; ++index) {
-            var storedMember = group.members[index];
-            var row = taskRowForLauncher(storedMember.launcher,
-                storedMember.appId);
-            var delegate = taskDelegateForRow(row);
-            var runtimeMember = {
-                launcher: storedMember.launcher,
-                name: delegate
-                    ? String(delegate.originalAppName)
-                    : storedMember.name,
-                icon: delegate
-                    ? delegate.originalAppIcon
-                    : storedMember.icon,
-                appId: delegate
-                    ? String(delegate.taskAppId || "")
-                    : storedMember.appId,
-                running: delegate
-                    ? Boolean(delegate.runningTask) : false,
-                active: delegate
-                    ? Boolean(delegate.taskIsActive) : false
-            };
-            if (includeWindows) {
-                runtimeMember.windows =
-                    delegate && delegate.runningTask
-                        ? windowsInfoForTask(row,
-                            Number(delegate.childCount)) : [];
-            }
-            result.push(runtimeMember);
-        }
-        return result;
-    }
-
-    function groupPreviewItems(group) {
-        return groupRuntimeMembers(group).slice(0, 4);
-    }
-
-    // Läuft gerade eine Anwendung aus dieser Gruppe? Anders als bei den
-    // Dateiordnern braucht das kein Raten: groupRuntimeMembers() verbindet
-    // jedes gespeicherte Mitglied mit seiner Task-Zeile und weiß damit
-    // sicher, ob es ein Fenster hat.
-    function appGroupHasRunningMember(group) {
-        var members = groupRuntimeMembers(group);
-        for (var index = 0; index < members.length; ++index) {
-            if (members[index].running) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    function groupHasRuntimeState(group, stateName) {
-        var members = groupRuntimeMembers(group);
-        for (var index = 0; index < members.length; ++index) {
-            if (Boolean(members[index][stateName])) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    function groupProgress(group) {
-        // Keep the native progress state as explicit binding dependencies.
-        void progressController.appProgressState;
-        void progressController.unityState;
-        void progressController.appCompletionState;
-
-        var result = {
-            visible: false,
-            progress: 0,
-            indeterminate: false,
-            completing: false
-        };
-        var members = groupRuntimeMembers(group);
-        for (var index = 0; index < members.length; ++index) {
-            var member = members[index];
-            var progress = progressController.getAppProgress(
-                member.appId || "", member.launcher || "");
-            if (!progress.visible) {
-                continue;
-            }
-            result.visible = true;
-            result.progress = Math.max(result.progress,
-                Number(progress.progress || 0));
-            result.indeterminate = result.indeterminate
-                || Boolean(progress.indeterminate);
-            result.completing = result.completing
-                || Boolean(progress.completing);
-        }
-        return result;
-    }
-
-    // Réglage « Autoriser la création de dossiers » (onglet Éléments du Dock).
-    readonly property bool allowAppGroups:
-        Plasmoid.configuration.allowAppGroups !== false
-
-    function canGroupAppSnapshots(source, target) {
-        if (!allowAppGroups) {
-            return false;
-        }
-        if (!source || !target || source.launcher === target.launcher) {
-            return false;
-        }
-        var sourceAppId = AppGroupStore.normalizeAppId(
-            source.appId || source.launcher);
-        var targetAppId = AppGroupStore.normalizeAppId(
-            target.appId || target.launcher);
-        if (sourceAppId && sourceAppId === targetAppId) {
-            return false;
-        }
-
-        var targetGroup = AppGroupStore.findGroupForIdentity(
-            appGroups, target.launcher, target.appId);
-        var sourceGroup = AppGroupStore.findGroupForIdentity(
-            appGroups, source.launcher, source.appId);
-        return !sourceGroup
-            && (!targetGroup || targetGroup.members.length < 16);
-    }
-
-    function createOrExtendAppGroup(source, target) {
-        if (!canGroupAppSnapshots(source, target)) {
-            return false;
-        }
-
-        var targetGroup = AppGroupStore.findGroupForIdentity(
-            appGroups, target.launcher, target.appId);
-
-        var nextGroups = appGroups.slice();
-        if (targetGroup) {
-            for (var groupIndex = 0;
-                    groupIndex < nextGroups.length; ++groupIndex) {
-                if (nextGroups[groupIndex].id !== targetGroup.id) {
-                    continue;
-                }
-                var updatedMembers =
-                    nextGroups[groupIndex].members.slice();
-                updatedMembers.push(source);
-                nextGroups[groupIndex] = {
-                    version: 1,
-                    id: targetGroup.id,
-                    name: targetGroup.name,
-                    members: updatedMembers
-                };
-                break;
-            }
-        } else {
-            nextGroups.push({
-                version: 1,
-                id: "group-" + Date.now().toString(36)
-                    + "-" + Math.floor(Math.random() * 1679616).toString(36),
-                name: i18n("Group"),
-                members: [target, source]
-            });
-        }
-
-        if (tasksModel.launcherPosition(source.launcher) === -1) {
-            tasksModel.requestAddLauncher(source.launcher);
-        }
-        if (tasksModel.launcherPosition(target.launcher) === -1) {
-            tasksModel.requestAddLauncher(target.launcher);
-        }
-        saveAppGroups(nextGroups);
-        return true;
-    }
-
-    function renameAppGroup(groupId, name) {
-        var trimmedName = String(name || "").trim();
-        if (!trimmedName) {
-            return;
-        }
-        var nextGroups = appGroups.slice();
-        for (var index = 0; index < nextGroups.length; ++index) {
-            if (nextGroups[index].id !== groupId) {
-                continue;
-            }
-            nextGroups[index] = {
-                version: 1,
-                id: nextGroups[index].id,
-                name: trimmedName,
-                members: nextGroups[index].members.slice()
-            };
-            saveAppGroups(nextGroups);
-            return;
-        }
-    }
-
-    function removeAppFromGroup(groupId, launcherUrl) {
-        var targetLauncher = normalizedLauncherUrl(launcherUrl);
-        var nextGroups = [];
-        for (var groupIndex = 0;
-                groupIndex < appGroups.length; ++groupIndex) {
-            var group = appGroups[groupIndex];
-            if (group.id !== groupId) {
-                nextGroups.push(group);
-                continue;
-            }
-            var remainingMembers = [];
-            for (var memberIndex = 0;
-                    memberIndex < group.members.length; ++memberIndex) {
-                if (group.members[memberIndex].launcher
-                        !== targetLauncher) {
-                    remainingMembers.push(group.members[memberIndex]);
-                }
-            }
-            if (remainingMembers.length >= 2) {
-                nextGroups.push({
-                    version: 1,
-                    id: group.id,
-                    name: group.name,
-                    members: remainingMembers
-                });
-            }
-        }
-        saveAppGroups(nextGroups);
-        updateActiveAppGroupPopup();
-    }
-
-    function ungroupAppGroup(groupId) {
-        var nextGroups = [];
-        for (var index = 0; index < appGroups.length; ++index) {
-            if (appGroups[index].id !== groupId) {
-                nextGroups.push(appGroups[index]);
-            }
-        }
-        closeAppGroupPopup();
-        saveAppGroups(nextGroups);
-    }
-
-    function activateGroupMember(launcherUrl) {
-        var member = appGroupMemberForLauncher(launcherUrl);
-        var row = taskRowForLauncher(launcherUrl,
-            member ? member.appId : "");
-        if (row < 0) {
-            return;
-        }
-        var index = modelIndex(row);
-        activateTask(row, Boolean(taskRole(index,
-            TaskManager.AbstractTasksModel.IsLauncher)));
-    }
-
-    function launchGroupMemberNewInstance(launcherUrl) {
-        var member = appGroupMemberForLauncher(launcherUrl);
-        var row = taskRowForLauncher(launcherUrl,
-            member ? member.appId : "");
-        if (row >= 0) {
-            launchNewInstance(row);
-        }
-    }
-
-    function activateGroupWindow(windowIndex) {
-        if (windowIndex && windowIndex.valid) {
-            tasksModel.requestActivate(windowIndex);
-        }
-    }
-
-    function closeGroupWindow(windowIndex) {
-        if (windowIndex && windowIndex.valid) {
-            tasksModel.requestClose(windowIndex);
-        }
-    }
-
     function scheduleTaskLayoutRefresh() {
         taskLayoutRefreshTimer.restart();
-    }
-
-    function scheduleActiveAppGroupPopupRefresh() {
-        if (appGroupPopup.visible || appGroupPopupOpenPending) {
-            appGroupPopupRefreshTimer.restart();
-        }
     }
 
     property int dragOriginIndex: -1
     property int dragTargetIndex: -1
     property int dragOriginVisualIndex: -1
     property var dragOriginSnapshot: null
-    property int groupDropCandidateIndex: -1
-    property int groupDropTargetIndex: -1
-    property var groupDropTargetSnapshot: null
     property real dragStartSceneMain: 0
-    property real dragStartSceneCross: 0
     property real dragStartSlotCenterMain: 0
     property bool dragInOverlay: false
     property bool reorderAnimationActive: false
@@ -3056,16 +2629,13 @@ PlasmoidItem {
     }
 
     // Reordering previews move visual slots without mutating TaskManager.
-    // Centered group drops deliberately keep both slots stable so the target
-    // remains underneath the dragged icon and can show its accept animation.
     function visualIndexForModelIndex(index) {
         var stableIndex = stableVisualIndexForModelIndex(index);
         if (!taskDragActive || dragTargetIndex < 0) {
             return stableIndex;
         }
         return AppGroupStore.visualIndexForDrag(stableIndex,
-            dragOriginVisualIndex, dragTargetIndex,
-            groupDropCandidateIndex >= 0);
+            dragOriginVisualIndex, dragTargetIndex, false);
     }
 
     function modelIndexForVisualIndex(index) {
@@ -3074,8 +2644,7 @@ PlasmoidItem {
             stableIndex = index;
         } else {
             stableIndex = AppGroupStore.stableIndexForDragVisual(
-                index, dragOriginVisualIndex, dragTargetIndex,
-                groupDropCandidateIndex >= 0);
+                index, dragOriginVisualIndex, dragTargetIndex, false);
         }
         return stableModelIndexForVisualIndex(stableIndex);
     }
@@ -3109,10 +2678,6 @@ PlasmoidItem {
             return "";
         }
         var row = taskLayout.modelByVisual[visualIndex];
-        var groupId = String(taskLayout.groupIdByRow[row] || "");
-        if (groupId.length > 0) {
-            return AppGroupStore.groupKey(groupId);
-        }
         var launcherUrl = launcherUrlAtTaskRow(row);
         var launcher = AppGroupStore.launcherKey(launcherUrl);
         if (launcher !== AppGroupStore.launcherKey("")) {
@@ -3320,9 +2885,6 @@ PlasmoidItem {
     }
 
     function handleTaskDragStarted(delegate, sceneX, sceneY) {
-        if (delegate.appGroupMember) {
-            return;
-        }
         var sourceSnapshot = taskSnapshot(delegate.index);
         if (!sourceSnapshot) {
             return;
@@ -3332,11 +2894,7 @@ PlasmoidItem {
         dragOriginVisualIndex =
             stableVisualIndexForModelIndex(delegate.index);
         dragTargetIndex = dragOriginVisualIndex;
-        groupDropCandidateIndex = -1;
-        groupDropTargetIndex = -1;
-        groupDropTargetSnapshot = null;
         dragInOverlay = delegate.inOverlay;
-        dragStartSceneCross = isVertical ? sceneX : sceneY;
         separatorRekeyTimer.stop();
         if (userSeparatorKeys.length > 0 && separatorSlotOverride === null) {
             separatorSlotOverride = userSeparatorVisualSlots.slice();
@@ -3354,27 +2912,6 @@ PlasmoidItem {
             dragStartSlotCenterMain = baseCenterForIndex(
                 taskDockStartIndex + dragOriginVisualIndex);
         }
-    }
-
-    function updateGroupDropCandidate(targetRow) {
-        var targetSnapshot = targetRow >= 0
-            ? taskSnapshot(targetRow) : null;
-        if (!canGroupAppSnapshots(dragOriginSnapshot,
-                targetSnapshot)) {
-            groupDropCandidateIndex = -1;
-            groupDropTargetIndex = -1;
-            groupDropTargetSnapshot = null;
-            return;
-        }
-        if (groupDropCandidateIndex === targetRow
-                && groupDropTargetSnapshot
-                && groupDropTargetSnapshot.launcher
-                    === targetSnapshot.launcher) {
-            return;
-        }
-        groupDropCandidateIndex = targetRow;
-        groupDropTargetIndex = targetRow;
-        groupDropTargetSnapshot = targetSnapshot;
     }
 
     function handleTaskDragMoved(delegate, sceneX, sceneY) {
@@ -3399,19 +2936,6 @@ PlasmoidItem {
             reorderAnimationActive = true;
             reorderAnimationTimer.restart();
         }
-        var currentSceneCross = isVertical ? sceneX : sceneY;
-        var targetSlotCenter = dragInOverlay
-            ? overlayContent.centerForVisualIndex(
-                taskDockStartIndex + targetIndex)
-            : baseCenterForIndex(taskDockStartIndex + targetIndex);
-        var centeredForGrouping = Math.abs(
-            dragTargetCenter - targetSlotCenter)
-                <= baseIconSize * 0.42
-            && Math.abs(currentSceneCross - dragStartSceneCross)
-                <= maximumIconSize * 0.7;
-        updateGroupDropCandidate(centeredForGrouping
-            ? stableModelIndexForVisualIndex(targetIndex) : -1);
-
         var currentSlotCenter = dragInOverlay
             ? overlayContent.centerForModelIndex(delegate.index)
             : baseCenterForIndex(taskDockStartIndex
@@ -3435,12 +2959,8 @@ PlasmoidItem {
         var sourceIndex = dragOriginIndex;
         var destinationIndex =
             stableModelIndexForVisualIndex(dragTargetIndex);
-        var sourceSnapshot = dragOriginSnapshot;
-        var targetSnapshot = groupDropTargetSnapshot;
 
-        if (targetSnapshot) {
-            createOrExtendAppGroup(sourceSnapshot, targetSnapshot);
-        } else if (sourceIndex !== destinationIndex
+        if (sourceIndex !== destinationIndex
                 && destinationIndex >= 0) {
             moveTaskTo(sourceIndex, destinationIndex);
         } else {
@@ -3451,9 +2971,6 @@ PlasmoidItem {
         dragTargetIndex = -1;
         dragOriginVisualIndex = -1;
         dragOriginSnapshot = null;
-        groupDropCandidateIndex = -1;
-        groupDropTargetIndex = -1;
-        groupDropTargetSnapshot = null;
         reorderAnimationActive = true;
         reorderAnimationTimer.restart();
         if (separatorSlotOverride !== null) {
@@ -3478,16 +2995,7 @@ PlasmoidItem {
         repeat: false
         onTriggered: {
             ++root.taskLayoutRevision;
-            root.updateActiveAppGroupPopup();
         }
-    }
-
-    Timer {
-        id: appGroupPopupRefreshTimer
-
-        interval: 0
-        repeat: false
-        onTriggered: root.updateActiveAppGroupPopup()
     }
 
     // Nachzügler nach einem Fensterwechsel: die native Fläche eines gerade
@@ -3573,11 +3081,6 @@ PlasmoidItem {
         lastPointerMain = overlayWindowMainLength / 2;
         closeTransientUi();
         overlayOpen = false;
-    }
-
-    onAppGroupsChanged: {
-        scheduleTaskLayoutRefresh();
-        updateActiveAppGroupPopup();
     }
 
     onHasDockContentChanged: {
@@ -3709,7 +3212,6 @@ PlasmoidItem {
     onConfiguredFolderUrlChanged: {
         closeFolderPopup();
         activeFolderUrl = configuredFolderUrl;
-        folderModel.url = String(configuredFolderUrl);
     }
 
     onOverlayHoveredChanged: {
@@ -3718,13 +3220,6 @@ PlasmoidItem {
                 folderPopupCloseTimer.stop();
             } else {
                 folderPopupCloseTimer.restart();
-            }
-        }
-        if (appGroupPopup.visible && !appGroupPopup.hovered) {
-            if (overlayHovered) {
-                appGroupPopupCloseTimer.stop();
-            } else {
-                appGroupPopupCloseTimer.restart();
             }
         }
     }
@@ -3750,7 +3245,6 @@ PlasmoidItem {
             }
             root.closeFolderPopup();
             root.activeFolderUrl = root.configuredFolderUrl;
-            folderModel.url = String(root.configuredFolderUrl);
         }
     }
 
@@ -3807,8 +3301,6 @@ PlasmoidItem {
                     TaskManager.AbstractTasksModel.AppId) !== -1;
             if (identityChanged) {
                 root.scheduleTaskLayoutRefresh();
-            } else {
-                root.scheduleActiveAppGroupPopupRefresh();
             }
         }
 
@@ -3833,19 +3325,47 @@ PlasmoidItem {
         }
     }
 
-    Folder.FolderModel {
-        id: folderModel
+    property var activeFolderModel: null
 
-        url: String(root.configuredFolderUrl)
-        // Éventail façon macOS : le plus récent en premier, dossiers mêlés.
-        sortMode: 2
-        sortDesc: true
-        sortDirsFirst: false
-        parseDesktopFiles: true
-        // File thumbnails trigger asynchronous I/O and decoding for every
-        // visited directory. Theme icons keep this transient view responsive.
-        previews: false
-        applet: Plasmoid
+    Component {
+        id: folderModelComponent
+
+        Folder.FolderModel {
+            // Éventail façon macOS : le plus récent en premier, dossiers mêlés.
+            sortMode: 2
+            sortDesc: true
+            sortDirsFirst: false
+            parseDesktopFiles: true
+            // File thumbnails trigger asynchronous I/O and decoding for every
+            // visited directory. Theme icons keep this transient view responsive.
+            previews: false
+            applet: Plasmoid
+
+            onListingCompleted: root.showPendingFolderPopup()
+        }
+    }
+
+    // Lecture trop longue (dossier réseau, erreur) : l'éventail s'ouvre quand même.
+    Timer {
+        id: folderListingTimer
+
+        interval: 400
+        onTriggered: root.showPendingFolderPopup()
+    }
+
+    Timer {
+        id: folderModelReleaseTimer
+
+        interval: 3000
+        onTriggered: {
+            if (folderPopup.visible || root.folderPopupOpenPending
+                    || !root.activeFolderModel) {
+                return;
+            }
+            var model = root.activeFolderModel;
+            root.activeFolderModel = null;
+            model.destroy();
+        }
     }
 
     DockEffects.OpenDocumentLocator {
@@ -4131,26 +3651,11 @@ PlasmoidItem {
                 Boolean(model.IsClosable), Number(model.ChildCount))
         readonly property bool taskIsActive:
             runningTask && Boolean(model.IsActive)
-        readonly property var appGroup:
-            root.appGroupForTask(index, launcherTarget, taskAppId)
-        readonly property bool appGroupMember: Boolean(appGroup)
-        readonly property bool appGroupLeader: appGroupMember
-            && root.isAppGroupLeaderTask(index, appGroup.id)
-        readonly property bool hiddenAppGroupMember:
-            appGroupMember && !appGroupLeader
-        readonly property var appGroupPreviewItems: {
-            void root.taskLayoutRevision;
-            return appGroupLeader
-                ? root.groupPreviewItems(appGroup) : [];
-        }
-
-        suppressTooltip: appGroupLeader
-            && (appGroupPopup.visible || root.appGroupPopupOpenPending)
-            && root.activeAppGroupId === appGroup.id
-        appName: appGroupLeader ? appGroup.name : originalAppName
+        appName: originalAppName
         appIcon: originalAppIcon
         baseSize: root.baseIconSize
         targetScale: displayScale
+        maxIconScale: root.maxScale
         scaleResponse: root.magnificationSpring
         scaleDamping: root.magnificationDamping
         releasing: !root.overlayOpen
@@ -4158,18 +3663,12 @@ PlasmoidItem {
         isVertical: root.isVertical
         location: root.dockLocation
         screenEdgeMargin: root.panelEdgeMargin
-        isRunning: appGroupLeader
-            ? root.groupHasRuntimeState(appGroup, "running")
-            : runningTask
-        isActive: appGroupLeader
-            ? root.groupHasRuntimeState(appGroup, "active")
-            : taskIsActive
+        isRunning: runningTask
+        isActive: taskIsActive
         isStarting: Boolean(model.IsStartup) || root.isLaunching(launcherTarget)
         launchAnimation: root.launchAnimation
         clickBounceHeight: root.clickBounceHeight
         launchBounceHeight: root.launchBounceHeight
-        isAppGroup: appGroupLeader
-        groupPreviewItems: appGroupPreviewItems
         // Les icônes d'applications sont recentrées dans le fond du Dock : la
         // place du voyant « ouvert » (en bas) les faisait paraître trop hautes.
         // Dossier, corbeille, etc. ne changent pas.
@@ -4179,24 +3678,10 @@ PlasmoidItem {
         surfaceEdgeDistance: Math.max(0, root.crossMargin - root.surfaceInset)
         useCustomIndicatorColor: !root.useThemeIndicatorColor
         customIndicatorColor: root.customIndicatorColor
-        dragEnabled: !appGroupMember
-        enabled: !hiddenAppGroupMember
-        opacity: hiddenAppGroupMember ? 0 : 1
-        dropTarget: root.groupDropTargetIndex === index
-
-        Behavior on opacity {
-            NumberAnimation {
-                duration: 160
-                easing.type: Easing.OutCubic
-            }
-        }
-
         readonly property var progressInfo: root.showProgressIndicators
-            ? (appGroupLeader
-                ? root.groupProgress(appGroup)
-                : progressController.getAppProgress(
-                    model.AppId || "",
-                    model.LauncherUrlWithoutIcon || model.LauncherUrl || ""))
+            ? progressController.getAppProgress(
+                model.AppId || "",
+                model.LauncherUrlWithoutIcon || model.LauncherUrl || "")
             : ({
                 visible: false,
                 progress: 0.0,
@@ -4213,7 +3698,6 @@ PlasmoidItem {
             // Establish the property dependency explicitly. The native lookup
             // function itself cannot make a QML binding observe its data.
             if (root.recentKdeConnectShares === undefined
-                    || taskDelegate.appGroupMember
                     || !root.showKdeConnectRecentShares
                     || !kdeConnectMonitor.active) {
                 return null;
@@ -4255,8 +3739,8 @@ PlasmoidItem {
         property bool geometryPublishPending: false
 
         anyPreviewOpen: root.openPreviewCount > 0
-        previewAvailable: !appGroupMember && runningTask
-        windowsList: (!appGroupMember && runningTask
+        previewAvailable: runningTask
+        windowsList: (runningTask
                 && (previewDataRequested || previewOpen))
             ? root.windowsInfoForTask(index, childCount) : []
 
@@ -4355,73 +3839,18 @@ PlasmoidItem {
         }
 
         onClicked: {
-            if (appGroupLeader) {
-                var popupParent = taskDelegate;
-                if (!inOverlay) {
-                    var overlayGroup = overlayRepeater.itemAt(index);
-                    if (overlayGroup) {
-                        popupParent = overlayGroup;
-                    }
-                }
-                root.toggleAppGroupPopup(appGroup.id, popupParent);
-            } else {
-                triggerBounce();
-                root.activateTask(index, launcherOnly);
-            }
+            triggerBounce();
+            root.activateTask(index, launcherOnly);
         }
 
         onNewInstanceRequested: {
-            if (!appGroupMember) {
-                triggerBounce();
-                root.launchNewInstance(index);
-            }
-        }
-
-        // App-Gruppe beim Überfahren aufklappen, sobald eine Anwendung aus der
-        // Gruppe läuft. Der Zeiger muss kurz stehenbleiben, damit die Gruppe
-        // beim bloßen Entlangfahren am Dock nicht aufspringt.
-        onIconHoveredChanged: {
-            if (!taskDelegate.appGroupLeader || !taskDelegate.inOverlay) {
-                return;
-            }
-            if (taskDelegate.iconHovered) {
-                appGroupAutoOpenTimer.restart();
-            } else {
-                appGroupAutoOpenTimer.stop();
-            }
-            root.noteAppGroupItemHover(taskDelegate.appGroup.id,
-                taskDelegate.iconHovered);
-        }
-
-        Timer {
-            id: appGroupAutoOpenTimer
-
-            interval: 500
-            repeat: false
-            onTriggered: {
-                if (!taskDelegate.iconHovered || taskDelegate.isDragging
-                        || root.taskDragActive || root.openMenuCount > 0
-                        || !root.autoOpenAppGroupWithRunningApp
-                        || !taskDelegate.appGroupLeader
-                        || !root.appGroupHasRunningMember(
-                            taskDelegate.appGroup)) {
-                    return;
-                }
-                // Das Titel-Tooltip säße sonst zusätzlich über dem Symbol.
-                taskDelegate.setPreviewOpen(false);
-                root.autoOpenAppGroupPopup(taskDelegate.appGroup.id,
-                    taskDelegate);
-            }
+            triggerBounce();
+            root.launchNewInstance(index);
         }
 
         onContextMenuRequested: (sceneX, sceneY) => {
-            if (appGroupLeader) {
-                appGroupMenu.popupAt(taskDelegate.Window.window,
-                    sceneX, sceneY, true);
-            } else {
-                taskMenu.popupAt(taskDelegate.Window.window,
-                    sceneX, sceneY, true);
-            }
+            taskMenu.popupAt(taskDelegate.Window.window,
+                sceneX, sceneY, true);
         }
         onDragStarted: (sx, sy) => root.handleTaskDragStarted(taskDelegate, sx, sy)
         onDragMoved: (sx, sy) => root.handleTaskDragMoved(taskDelegate, sx, sy)
@@ -4545,23 +3974,6 @@ PlasmoidItem {
             }
         }
 
-        TrackedMenu {
-            id: appGroupMenu
-
-            MenuEntry {
-                text: i18n("Open Group")
-                iconName: "folder-open"
-                onTriggered: root.toggleAppGroupPopup(
-                    taskDelegate.appGroup.id, taskDelegate)
-            }
-
-            MenuEntry {
-                text: i18n("Ungroup")
-                iconName: "edit-delete"
-                onTriggered: root.ungroupAppGroup(
-                    taskDelegate.appGroup.id)
-            }
-        }
     }
 
     component DesktopSwitcher: Item {
@@ -4828,6 +4240,7 @@ PlasmoidItem {
         inOverlay: false
         baseSize: root.baseIconSize
         targetScale: displayScale
+        maxIconScale: root.maxScale
         scaleResponse: root.magnificationSpring
         scaleDamping: root.magnificationDamping
         releasing: !root.overlayOpen
@@ -5283,7 +4696,7 @@ PlasmoidItem {
     FolderPopup {
         id: folderPopup
 
-        folderModel: folderModel
+        folderModel: root.activeFolderModel
         rootFolderUrl: root.activeFolderUrl
         location: root.dockLocation
         screenEdgeMargin: root.panelEdgeMargin
@@ -5308,7 +4721,14 @@ PlasmoidItem {
             } else if (!visible && root.folderPopupCountedAsOpen) {
                 root.folderPopupCountedAsOpen = false;
                 root.previewClosed();
-                folderModel.url = String(root.activeFolderUrl);
+                folderModelReleaseTimer.restart();
+            }
+        }
+
+        // Fermé, l'éventail rend sa mémoire graphique (images des icônes).
+        Component.onCompleted: {
+            if (typeof windowActions.releaseGraphicsWhenHidden === "function") {
+                windowActions.releaseGraphicsWhenHidden(folderPopup);
             }
         }
 
@@ -5338,86 +4758,6 @@ PlasmoidItem {
             }
             if (!root.overlayHovered) {
                 folderPopup.dismiss(false);
-            }
-        }
-    }
-
-    AppGroupPopup {
-        id: appGroupPopup
-
-        location: root.dockLocation
-        screenEdgeMargin: root.panelEdgeMargin
-        surfaceOpacity: Math.min(0.94, root.backgroundOpacity + 0.2)
-        useThemeColor: root.useThemeBackground
-        customColor: root.customBackgroundColor
-        requestedRadius: Math.max(17, root.cornerRadius)
-        borderOpacity: root.borderOpacity
-        shadowOpacity: root.shadowOpacity
-        showHighlight: root.showHighlight
-        highlightStrength: root.highlightStrength
-        borderStrength: root.borderStrength
-        borderWidth: root.borderWidth
-        openDuration: root.appGroupPopupDuration
-        openOvershoot: root.appGroupPopupOvershoot
-        viewMode: root.appGroupViewMode
-
-        onMemberActivated: (launcherUrl) => {
-            root.closeAppGroupPopup();
-            root.activateGroupMember(launcherUrl);
-        }
-        onMemberNewInstanceRequested: (launcherUrl) => {
-            root.closeAppGroupPopup();
-            root.launchGroupMemberNewInstance(launcherUrl);
-        }
-        onMemberWindowActivated: (windowIndex) => {
-            root.closeAppGroupPopup();
-            root.activateGroupWindow(windowIndex);
-        }
-        onMemberWindowClosed: (windowIndex) =>
-            root.closeGroupWindow(windowIndex)
-        onMemberRemoved: (launcherUrl) =>
-            root.removeAppFromGroup(groupId, launcherUrl)
-        onGroupNameRequested: (name) =>
-            root.renameAppGroup(groupId, name)
-        onUngroupRequested: root.ungroupAppGroup(groupId)
-
-        onVisibleChanged: {
-            if (visible && !root.appGroupPopupCountedAsOpen) {
-                root.appGroupPopupCountedAsOpen = true;
-                root.previewOpened();
-            } else if (!visible
-                    && root.appGroupPopupCountedAsOpen) {
-                root.appGroupPopupCountedAsOpen = false;
-                root.previewClosed();
-            }
-        }
-
-        onHoveredChanged: {
-            if (hovered) {
-                appGroupPopupCloseTimer.stop();
-            } else {
-                appGroupPopupCloseTimer.restart();
-            }
-        }
-    }
-
-    Timer {
-        id: appGroupPopupCloseTimer
-
-        interval: 480
-        repeat: false
-        onTriggered: {
-            if (!appGroupPopup.visible || appGroupPopup.hovered) {
-                return;
-            }
-            if (root.appGroupPopupAutoOpened) {
-                if (!root.autoOpenedAppGroupHovered) {
-                    root.closeAppGroupPopup();
-                }
-                return;
-            }
-            if (!root.overlayHovered) {
-                appGroupPopup.hidePopup();
             }
         }
     }
@@ -5960,8 +5300,8 @@ PlasmoidItem {
 
     // --- Fenêtres créées à la demande --------------------------------------------
     // Spotlight, Siri IA et la capture d'écran sont construits quand on s'en
-    // sert, puis détruits un moment après leur fermeture : leur mémoire est
-    // rendue.
+    // sert, puis détruits après leur fermeture : leur mémoire est rendue. Le
+    // Spotlight l'est dès qu'il est fermé, Siri IA et la capture un peu après.
     property var spotlightWindow: null
     property var screenshotWindow: null
     property var siriWindow: null
@@ -5978,8 +5318,11 @@ PlasmoidItem {
         return spotlightWindow;
     }
 
+    // Fermé, le Spotlight est détruit aussitôt. Le court délai laisse finir la
+    // fermeture en cours (capture d'écran, réglages, Siri IA demandés depuis
+    // la fenêtre elle-même).
     Timer {
-        interval: 120000
+        interval: 200
         running: root.spotlightWindow !== null && root.spotlightWindow.releasable
         onTriggered: {
             root.spotlightWindow.destroy();

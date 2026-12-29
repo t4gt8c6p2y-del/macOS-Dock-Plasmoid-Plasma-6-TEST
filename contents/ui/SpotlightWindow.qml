@@ -100,6 +100,8 @@ Window {
     property string query: ""
     // Vrai : le panneau montre la conversation avec l'assistant.
     property bool aiView: false
+    // Passe à vrai à la première conversation : la vue est alors construite.
+    property bool compactUsed: false
     // Vrai : le menu ouvert est celui du modèle d'IA (puce en haut de la
     // conversation), et non le menu « … » ou « + ».
     property bool modelMenuShown: false
@@ -327,7 +329,7 @@ Window {
         : (mode === 2 ? i18n("Files")
             : (mode === 3 ? i18n("Clipboard") : i18n("Applications")))
 
-    // Fermé et rien en cours : main.qml peut détruire la fenêtre pour rendre
+    // Fermé et rien en cours : main.qml détruit aussitôt la fenêtre pour rendre
     // sa mémoire (elle est reconstruite à l'ouverture suivante).
     readonly property bool releasable: !visible && !picking
 
@@ -464,7 +466,8 @@ Window {
     }
 
     function focusField() {
-        var input = aiView ? aiField : field;
+        var input = aiView && compactContent.item
+            ? compactContent.item.inputField : field;
         input.forceActiveFocus();
         input.cursorPosition = input.text.length;
     }
@@ -558,6 +561,7 @@ Window {
 
     onAiViewChanged: {
         if (aiView) {
+            compactUsed = true;
             stopDrop();
             // Les modèles Gemini de la clé sont chargés dès que la conversation
             // s'ouvre : le menu du modèle est alors complet au premier clic.
@@ -1022,8 +1026,8 @@ Window {
         if (field.text !== query) {
             field.text = query;
         }
-        if (aiField.text !== query) {
-            aiField.text = query;
+        if (compactContent.item && compactContent.item.inputField.text !== query) {
+            compactContent.item.inputField.text = query;
         }
         if (mode === 2) {
             var text = query.trim();
@@ -1365,14 +1369,18 @@ Window {
         chat.refreshGroqModels(false);
         modelMenuShown = true;
         moreMenu.entries = modelEntries();
-        moreMenu.openFrom(modelChip, true);
+        if (compactContent.item) {
+            moreMenu.openFrom(compactContent.item.modelButton, true);
+        }
     }
 
     function openAiMenu() {
         contextMenu.close();
         modelMenuShown = false;
         moreMenu.entries = aiEntries();
-        moreMenu.openFrom(plusButton, false, "up");
+        if (compactContent.item) {
+            moreMenu.openFrom(compactContent.item.addButton, false, "up");
+        }
     }
 
     function openMoreMenu() {
@@ -1681,6 +1689,10 @@ Window {
             x: Math.round((win.width - width) / 2)
             y: win.stageTop
             color: "transparent"
+            // Clignotement du curseur (le clignotement de Qt est coupé sur
+            // Wayland/Plasma) : allumé en continu pendant la frappe. Lu par le
+            // curseur et sa lueur sous le nom barSurface.caretLit.
+            property bool caretLit: true
 
             // Le fond de la barre (verre, noir, liseré) : c'est lui qui prend la
             // forme de la goutte à l'ouverture ; le contenu ne bouge pas.
@@ -1972,10 +1984,7 @@ Window {
                     }
                 }
 
-                // Clignotement du curseur (le clignotement de Qt est coupé sur
-                // Wayland/Plasma) : allumé en continu pendant la frappe.
-                property bool caretLit: true
-
+                // Clignotement du curseur (état : barSurface.caretLit).
                 Timer {
                     id: blinkTimer
 
@@ -2536,49 +2545,69 @@ Window {
                                     width: win.cellWidth
                                     height: win.cellHeight
 
-                                    Rectangle {
+                                    // Icône et nom ne sont créés que lorsque la
+                                    // case approche de la partie visible (deux
+                                    // rangées d'avance), puis ils sont gardés.
+                                    readonly property real topInList:
+                                        win.sectionOffset(sectionItem.index) + 8
+                                        + Math.floor(index / win.columns) * win.cellHeight
+                                    readonly property bool nearView:
+                                        topInList < appsList.contentY + appsList.height
+                                            + 2 * win.cellHeight
+                                        && topInList + 3 * win.cellHeight > appsList.contentY
+                                    property bool seen: false
+                                    onNearViewChanged: if (nearView) seen = true
+                                    Component.onCompleted: if (nearView) seen = true
+
+                                    Loader {
                                         anchors.fill: parent
-                                        anchors.margins: 3
-                                        radius: 16
-                                        color: cell.current ? Qt.rgba(1, 1, 1, 0.18)
-                                            : (cellMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.1) : "transparent")
-                                    }
+                                        active: cell.seen
+                                        sourceComponent: Item {
+                                            Rectangle {
+                                                anchors.fill: parent
+                                                anchors.margins: 3
+                                                radius: 16
+                                                color: cell.current ? Qt.rgba(1, 1, 1, 0.18)
+                                                    : (cellMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.1) : "transparent")
+                                            }
 
-                                    Kirigami.Icon {
-                                        x: Math.round((parent.width - width) / 2)
-                                        y: 8
-                                        width: win.iconSize
-                                        height: win.iconSize
-                                        source: cell.modelData.icon
-                                    }
+                                            Kirigami.Icon {
+                                                x: Math.round((parent.width - width) / 2)
+                                                y: 8
+                                                width: win.iconSize
+                                                height: win.iconSize
+                                                source: cell.modelData.icon
+                                            }
 
-                                    Text {
-                                        x: 4
-                                        y: 8 + win.iconSize + 7
-                                        width: parent.width - 8
-                                        height: 20
-                                        horizontalAlignment: Text.AlignHCenter
-                                        elide: Text.ElideRight
-                                        text: cell.modelData.name
-                                        font.pixelSize: 13
-                                        color: Qt.rgba(1, 1, 1, 0.92)
-                                    }
+                                            Text {
+                                                x: 4
+                                                y: 8 + win.iconSize + 7
+                                                width: parent.width - 8
+                                                height: 20
+                                                horizontalAlignment: Text.AlignHCenter
+                                                elide: Text.ElideRight
+                                                text: cell.modelData.name
+                                                font.pixelSize: 13
+                                                color: Qt.rgba(1, 1, 1, 0.92)
+                                            }
 
-                                    MouseArea {
-                                        id: cellMouse
+                                            MouseArea {
+                                                id: cellMouse
 
-                                        anchors.fill: parent
-                                        hoverEnabled: true
-                                        acceptedButtons: Qt.LeftButton | Qt.RightButton
-                                        onClicked: function (mouse) {
-                                            if (mouse.button === Qt.RightButton) {
-                                                win.gridSection = sectionItem.index;
-                                                win.gridIndex = cell.index;
-                                                var point = cell.mapToItem(null, mouse.x, mouse.y);
-                                                win.openContextMenu({ "kind": "app", "app": cell.modelData },
-                                                    point.x, point.y);
-                                            } else {
-                                                win.launchApp(cell.modelData);
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                                onClicked: function (mouse) {
+                                                    if (mouse.button === Qt.RightButton) {
+                                                        win.gridSection = sectionItem.index;
+                                                        win.gridIndex = cell.index;
+                                                        var point = cell.mapToItem(null, mouse.x, mouse.y);
+                                                        win.openContextMenu({ "kind": "app", "app": cell.modelData },
+                                                            point.x, point.y);
+                                                    } else {
+                                                        win.launchApp(cell.modelData);
+                                                    }
+                                                }
                                             }
                                         }
                                     }
@@ -2914,847 +2943,863 @@ Window {
             x: finalX + (finalWidth - width) / 2
             y: finalY
 
-            // Teinte de secours : avant que le verre soit prêt.
-            // Fond de secours (verre indisponible) : lui aussi plus clair en haut,
-            // derrière la barre des boutons, et de plus en plus noir en descendant.
-            Rectangle {
-                id: compactFallback
+            // Le contenu (verre, conversation, zone de saisie) n'est créé
+            // qu'à la première question : ouvrir le Spotlight coûte moins.
+            Loader {
+                id: compactContent
 
                 anchors.fill: parent
-                radius: compactSurface.radius
-                visible: compactGlass.gpuBroken || !compactGlass.ready
-                gradient: Gradient {
-                    GradientStop {
-                        position: 0.0
-                        color: Qt.rgba(0.02, 0.022, 0.035, 0.30)
-                    }
-                    GradientStop {
-                        position: Math.min(0.45, 60 / Math.max(1, compactFallback.height))
-                        color: Qt.rgba(0.02, 0.022, 0.035, 0.62)
-                    }
-                    GradientStop {
-                        position: Math.min(0.9, 120 / Math.max(1, compactFallback.height))
-                        color: Qt.rgba(0.02, 0.022, 0.035, 0.92)
-                    }
-                    GradientStop {
-                        position: 1.0
-                        color: Qt.rgba(0.02, 0.022, 0.035, 0.45)
-                    }
-                }
-            }
+                active: win.compactUsed
+                sourceComponent: Item {
+                    property alias inputField: aiField
+                    property alias modelButton: modelChip
+                    property alias addButton: plusButton
 
-            GlassLayer {
-                id: compactGlass
-
-                anchors.fill: parent
-                // Pas de capture de fenêtres tant que la surface est cachée.
-                active: compactSurface.visible
-                windows: win.liveWindows
-                originX: compactSurface.x
-                originY: compactSurface.y
-                grabArea: win.compactStage
-                // Le reflet de coin suit le curseur, comme sur le menu.
-                mouseU: compactHover.hovered
-                    ? Math.max(0, Math.min(1, compactHover.point.position.x
-                        / Math.max(1, compactSurface.width))) : -1
-                mouseV: compactHover.hovered
-                    ? Math.max(0, Math.min(1, compactHover.point.position.y
-                        / Math.max(1, compactSurface.height))) : -1
-                Component.onCompleted: configure(win.compactGlassCfg)
-
-                Connections {
-                    target: win
-                    function onCompactGlassCfgChanged() {
-                        compactGlass.configure(win.compactGlassCfg);
-                    }
-                }
-            }
-
-            HoverHandler {
-                id: compactHover
-            }
-
-            // Zone sombre de la fenêtre : un noir en diagonale, le plus profond
-            // dans le coin haut gauche (noir plein sur le haut), qui s'éclaircit
-            // vers le bas et vers la droite ; le reste est le verre. Le dégradé
-            // est incliné de 24 degrés : à gauche le noir descend environ deux
-            // fois plus bas qu'à droite. Découpé aux coins arrondis.
-            Item {
-                id: darkLayer
-
-                readonly property real angle: 24
-                // Longueur du dégradé : de l'angle haut gauche à l'angle bas droit.
-                readonly property real axisLength:
-                    Math.sin(angle * Math.PI / 180) * width
-                    + Math.cos(angle * Math.PI / 180) * height
-
-                anchors.fill: parent
-                clip: true
-                layer.enabled: true
-                layer.effect: MultiEffect {
-                    maskEnabled: true
-                    maskSource: compactShapeMask
-                    maskThresholdMin: 0.5
-                    maskSpreadAtMin: 1.0
-                }
-
-                // Le voile et le noir en diagonale sont atténués en haut (barre des
-                // boutons) et en bas (zone de saisie, transparente).
-                Item {
-                    anchors.fill: parent
-                    layer.enabled: true
-                    layer.effect: MultiEffect {
-                        maskEnabled: true
-                        maskSource: darkTopFade
-                    }
-
-                // Voile noir qui s'épaissit en descendant : la barre des boutons
-                // (fermer, agrandir, modèle) laisse voir le fond (verre clair),
-                // puis le noir monte peu à peu, comme sur iOS.
-                Rectangle {
-                    id: compactVeil
-
-                    anchors.fill: parent
-                    gradient: Gradient {
-                        GradientStop {
-                            position: 0.0
-                            color: Qt.rgba(0.012, 0.014, 0.026, win.compactVeilAlpha * 0.22)
-                        }
-                        GradientStop {
-                            position: Math.min(0.45, 60 / Math.max(1, compactVeil.height))
-                            color: Qt.rgba(0.012, 0.014, 0.026, win.compactVeilAlpha * 0.62)
-                        }
-                        GradientStop {
-                            position: Math.min(0.9, 120 / Math.max(1, compactVeil.height))
-                            color: Qt.rgba(0.012, 0.014, 0.026, win.compactVeilAlpha)
-                        }
-                        GradientStop {
-                            position: 1.0
-                            color: Qt.rgba(0.012, 0.014, 0.026, win.compactVeilAlpha)
-                        }
-                    }
-                }
-
+                    // Teinte de secours : avant que le verre soit prêt.
+                    // Fond de secours (verre indisponible) : lui aussi plus clair en haut,
+                    // derrière la barre des boutons, et de plus en plus noir en descendant.
                     Rectangle {
-                        width: darkLayer.width + darkLayer.height
-                        height: darkLayer.axisLength
-                        x: (darkLayer.width - width) / 2
-                        y: (darkLayer.height - height) / 2
-                        rotation: -darkLayer.angle
+                        id: compactFallback
+
+                        anchors.fill: parent
+                        radius: compactSurface.radius
+                        visible: compactGlass.gpuBroken || !compactGlass.ready
                         gradient: Gradient {
-                            GradientStop { position: 0.00; color: Qt.rgba(0, 0, 0, 1) }
-                            GradientStop { position: 0.16; color: Qt.rgba(0, 0, 0, 1) }
-                            GradientStop { position: 0.60; color: Qt.rgba(0, 0, 0, 0) }
-                        }
-                    }
-                }
-            }
-
-            // Masque du fondu du haut : transparent en haut de la fenêtre, plein à
-            // partir du bas de la barre des boutons.
-            Item {
-                id: darkTopFade
-
-                visible: false
-                layer.enabled: true
-                width: parent.width
-                height: parent.height
-
-                Rectangle {
-                    x: 0
-                    y: 0
-                    width: parent.width
-                    height: 78
-                    gradient: Gradient {
-                        GradientStop { position: 0.0; color: Qt.rgba(0, 0, 0, 0.12) }
-                        GradientStop { position: 0.55; color: Qt.rgba(0, 0, 0, 0.7) }
-                        GradientStop { position: 1.0; color: Qt.rgba(0, 0, 0, 1) }
-                    }
-                }
-
-                Rectangle {
-                    x: 0
-                    y: 78
-                    width: parent.width
-                    height: Math.max(0, parent.height - 78 - 130)
-                    color: "black"
-                }
-
-                // Bas de la fenêtre : le noir s'efface autour de la zone de saisie,
-                // qui laisse voir le verre (et le texte qui défile derrière).
-                Rectangle {
-                    x: 0
-                    y: Math.max(78, parent.height - 130)
-                    width: parent.width
-                    height: Math.min(130, Math.max(0, parent.height - 78))
-                    gradient: Gradient {
-                        GradientStop { position: 0.0; color: Qt.rgba(0, 0, 0, 1) }
-                        GradientStop { position: 0.5; color: Qt.rgba(0, 0, 0, 0.45) }
-                        GradientStop { position: 1.0; color: Qt.rgba(0, 0, 0, 0.08) }
-                    }
-                }
-            }
-
-            // Masque des coins arrondis de la fenêtre.
-            Item {
-                id: compactShapeMask
-
-                visible: false
-                layer.enabled: true
-                width: parent.width
-                height: parent.height
-
-                Rectangle {
-                    anchors.fill: parent
-                    radius: compactSurface.radius
-                    color: "black"
-                }
-            }
-
-            MouseArea {
-                anchors.fill: parent
-                acceptedButtons: Qt.AllButtons
-            }
-
-            // En-tête : on glisse la fenêtre par là.
-            MouseArea {
-                id: dragArea
-
-                z: 2
-                property real startX: 0
-                property real startY: 0
-                property real originX: 0
-                property real originY: 0
-
-                x: 0
-                y: 0
-                width: parent.width
-                height: 66
-                acceptedButtons: Qt.LeftButton
-                cursorShape: pressed ? Qt.ClosedHandCursor : Qt.ArrowCursor
-                onPressed: function (mouse) {
-                    var point = mapToItem(stage, mouse.x, mouse.y);
-                    startX = point.x;
-                    startY = point.y;
-                    originX = compactSurface.x;
-                    originY = compactSurface.y;
-                }
-                onPositionChanged: function (mouse) {
-                    if (!pressed) {
-                        return;
-                    }
-                    var point = mapToItem(stage, mouse.x, mouse.y);
-                    win.compactUserX = Math.max(0, Math.min(originX + point.x - startX,
-                        win.width - compactSurface.width));
-                    win.compactUserY = Math.max(0, Math.min(originY + point.y - startY,
-                        win.height - compactSurface.height));
-                }
-                onDoubleClicked: win.resetCompactGeometry()
-            }
-
-            // Fermer.
-            Rectangle {
-                id: closeButton
-
-                z: 3
-                opacity: win.compactContentOpacity
-                x: 16
-                y: 16
-                width: 38
-                height: 38
-                radius: 19
-                color: "transparent"
-
-                // Verre de Réglages : même shader et même flou que sa barre de recherche.
-                GlassPill {
-                    scene: compactTranscript
-                    // Le texte blanc qui défile sous la barre du haut éclairait trop le
-                    // bouton : il n'en reste qu'une trace.
-                    sceneGain: 0.25
-                    dark: true
-                    baseColor: closeMouse.containsMouse ? win.pillBaseHover : win.pillBase
-                    blurValue: win.uiGlassBlur
-                    thickness: 14
-                }
-
-                SpotlightGlyph {
-                    anchors.centerIn: parent
-                    kind: "close"
-                    size: 15
-                    lineWidth: 2.2
-                    color: "white"
-                }
-
-                MouseArea {
-                    id: closeMouse
-
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: win.closeSpotlight()
-                }
-            }
-
-            // Ouvrir la conversation dans l'application Siri IA.
-            Rectangle {
-                z: 3
-                visible: win.assistantEnabled
-                opacity: win.compactContentOpacity
-                x: parent.width - width - 16
-                y: 16
-                width: 38
-                height: 38
-                radius: 19
-                color: "transparent"
-
-                // Verre de Réglages : même shader et même flou que sa barre de recherche.
-                GlassPill {
-                    scene: compactTranscript
-                    // Le texte blanc qui défile sous la barre du haut éclairait trop le
-                    // bouton : il n'en reste qu'une trace.
-                    sceneGain: 0.25
-                    dark: true
-                    baseColor: expandMouse.containsMouse ? win.pillBaseHover : win.pillBase
-                    blurValue: win.uiGlassBlur
-                    thickness: 14
-                }
-
-                SpotlightGlyph {
-                    anchors.centerIn: parent
-                    kind: "expand"
-                    size: 16
-                    lineWidth: 2
-                    color: "white"
-                }
-
-                MouseArea {
-                    id: expandMouse
-
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: win.expandToAssistant()
-                }
-            }
-
-            // Modèle d'IA utilisé pour la prochaine question : un clic ouvre
-            // la liste des modèles (comme dans l'application Siri IA).
-            Rectangle {
-                id: modelChip
-
-                z: 3
-                // 0 pendant que son menu est ouvert (le menu est la puce agrandie).
-                property real menuHide: moreMenu.anchorItem === modelChip ? 0 : 1
-
-                Behavior on menuHide {
-                    NumberAnimation { duration: 120 }
-                }
-
-                visible: !!win.chat
-                opacity: win.compactContentOpacity * menuHide
-                anchors.horizontalCenter: parent.horizontalCenter
-                y: 20
-                height: 30
-                width: Math.min(chipRow.implicitWidth + 24,
-                    Math.max(60, parent.width - 2 * (16 + 38 + 12)))
-                radius: 15
-                color: "transparent"
-
-                // Verre de Réglages : même shader et même flou que sa barre de recherche.
-                GlassPill {
-                    scene: compactTranscript
-                    sceneGain: 0.25
-                    dark: true
-                    baseColor: (chipMouse.containsMouse || (moreMenu.opened && win.modelMenuShown)) ? win.pillBaseHover : win.pillBase
-                    blurValue: win.uiGlassBlur
-                    thickness: 14
-                }
-
-                Row {
-                    id: chipRow
-
-                    anchors.centerIn: parent
-                    spacing: 6
-
-                    Text {
-                        anchors.verticalCenter: parent.verticalCenter
-                        // Limite calculée sur la fenêtre (et non sur la puce) :
-                        // sinon la largeur de la puce dépendrait de la sienne.
-                        width: Math.min(implicitWidth,
-                            Math.max(40, compactSurface.width - 2 * (16 + 38 + 12) - 24 - 18))
-                        elide: Text.ElideRight
-                        text: win.chat ? win.chat.providerLabel(win.chat.activeProvider) : ""
-                        font.pixelSize: 13
-                        color: Qt.rgba(1, 1, 1, 0.92)
-                    }
-
-                    SpotlightGlyph {
-                        anchors.verticalCenter: parent.verticalCenter
-                        kind: "chevronDown"
-                        size: 12
-                        lineWidth: 2
-                        color: Qt.rgba(1, 1, 1, 0.7)
-                    }
-                }
-
-                MouseArea {
-                    id: chipMouse
-
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: {
-                        if (moreMenu.opened && win.modelMenuShown) {
-                            moreMenu.close();
-                        } else {
-                            win.openModelMenu();
-                        }
-                    }
-                }
-            }
-
-            ChatTranscript {
-                id: compactTranscript
-
-                // Le fil est coupé par un rectangle, à 18 px des côtés : dans les
-                // coins arrondis de la fenêtre, ses quelques premiers et derniers
-                // pixels sortaient de l'arrondi (le texte qui défile y apparaissait
-                // hors de la fenêtre). Le rectangle est donc raccourci de cette
-                // hauteur en haut et en bas ; les marges intérieures (topInset,
-                // bottomInset) sont réduites d'autant : rien ne bouge à l'écran.
-                readonly property real cornerInset: win.cornerClearance(win.compactRadius, 18)
-
-                opacity: win.compactContentOpacity
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.top: parent.top
-                anchors.bottom: parent.bottom
-                // Le texte commence sous la barre mais défile jusqu'en haut : il
-                // s'estompe dans le fondu noir (topFadeOverlay), sans coupure.
-                anchors.topMargin: cornerInset
-                topInset: 74 - cornerInset
-                anchors.leftMargin: 18
-                anchors.rightMargin: 18
-                // Le texte défile jusque sous la zone de saisie (verre) : le dernier
-                // message s'arrête juste au-dessus des fichiers, des prompts et de
-                // la barre de saisie.
-                anchors.bottomMargin: cornerInset
-                bottomInset: compactSurface.height
-                    - Math.min(inputRow.y, promptBar.shown ? promptBar.y : inputRow.y,
-                        attachStrip.shown ? attachStrip.y : inputRow.y) + 8 - cornerInset
-                compact: true
-                userColor: Qt.rgba(1, 1, 1, 0.16)
-                emptyText: i18n("How can I help?")
-                messages: win.chat ? win.chat.currentMessages : []
-                busy: win.chat ? win.chat.currentBusy : false
-                providerNames: win.chat
-                    ? [win.chat.providerName(0), win.chat.providerName(1), win.chat.providerName(2),
-                        win.chat.providerName(3)]
-                    : ["Gemini", "GLM", "", "Groq"]
-                onCopyRequested: function (text) {
-                    if (win.backend) {
-                        win.backend.setClipboardText(text);
-                    }
-                }
-                onImageClicked: function (path) {
-                    imageViewer.show(path);
-                }
-            }
-
-            // Fondu noir du haut : le texte de la conversation défile sous la barre
-            // (fermer, agrandir, modèle) et s'estompe de plus en plus en montant,
-            // jusqu'à disparaître dans le noir tout en haut (comme sur iOS).
-            Rectangle {
-                id: topFadeOverlay
-
-                z: 1
-                opacity: win.compactContentOpacity
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.top: parent.top
-                height: Math.min(parent.height, 104)
-                radius: compactSurface.radius
-                gradient: Gradient {
-                    GradientStop { position: 0.0; color: Qt.rgba(0, 0, 0, 0.97) }
-                    GradientStop { position: 0.35; color: Qt.rgba(0, 0, 0, 0.86) }
-                    GradientStop { position: 0.74; color: Qt.rgba(0, 0, 0, 0.22) }
-                    GradientStop { position: 1.0; color: Qt.rgba(0, 0, 0, 0.0) }
-                }
-            }
-
-            // Léger assombrissement du bas : le texte qui défile sous la barre de
-            // saisie reste lisible derrière les pastilles, sans cacher le verre.
-            Rectangle {
-                id: bottomFadeOverlay
-
-                z: 1
-                opacity: win.compactContentOpacity
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.bottom: parent.bottom
-                height: Math.min(parent.height - 80, 150)
-                radius: compactSurface.radius
-                gradient: Gradient {
-                    GradientStop { position: 0.0; color: Qt.rgba(0, 0, 0, 0.0) }
-                    GradientStop { position: 0.6; color: Qt.rgba(0, 0, 0, 0.22) }
-                    GradientStop { position: 1.0; color: Qt.rgba(0, 0, 0, 0.34) }
-                }
-            }
-
-            // Fichiers joints (pastilles) et message éventuel.
-            Flow {
-                id: attachStrip
-
-                opacity: win.compactContentOpacity
-                readonly property bool shown: (!!win.chat && win.chat.attachments.length > 0)
-                    || win.attachNotice.length > 0
-
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.bottom: promptBar.top
-                anchors.leftMargin: 20
-                anchors.rightMargin: 20
-                anchors.bottomMargin: shown ? 8 : 0
-                height: shown ? implicitHeight : 0
-                visible: shown
-                spacing: 6
-
-                Repeater {
-                    model: win.chat ? win.chat.attachments : []
-
-                    delegate: AttachmentCard {
-                        id: chip
-
-                        required property var modelData
-                        required property int index
-
-                        path: modelData.path
-                        name: modelData.name
-                        isDir: modelData.isDir === true
-                        fill: Qt.rgba(1, 1, 1, 0.16)
-                        onOpenRequested: imageViewer.show(chip.path)
-                        onRemoveRequested: {
-                            if (win.chat) {
-                                win.chat.removeAttachment(chip.index);
+                            GradientStop {
+                                position: 0.0
+                                color: Qt.rgba(0.02, 0.022, 0.035, 0.30)
+                            }
+                            GradientStop {
+                                position: Math.min(0.45, 60 / Math.max(1, compactFallback.height))
+                                color: Qt.rgba(0.02, 0.022, 0.035, 0.62)
+                            }
+                            GradientStop {
+                                position: Math.min(0.9, 120 / Math.max(1, compactFallback.height))
+                                color: Qt.rgba(0.02, 0.022, 0.035, 0.92)
+                            }
+                            GradientStop {
+                                position: 1.0
+                                color: Qt.rgba(0.02, 0.022, 0.035, 0.45)
                             }
                         }
                     }
-                }
 
-                Text {
-                    visible: win.attachNotice.length > 0
-                    height: 26
-                    verticalAlignment: Text.AlignVCenter
-                    text: win.attachNotice
-                    font.pixelSize: 12
-                    color: "#FFB454"
-                }
-            }
+                    GlassLayer {
+                        id: compactGlass
 
-            // Raccourcis de prompts : au-dessus de la zone de saisie, sous les
-            // fichiers joints. Aucune place n'est prise s'il n'y en a pas.
-            PromptBar {
-                id: promptBar
+                        anchors.fill: parent
+                        // Pas de capture de fenêtres tant que la surface est cachée.
+                        active: compactSurface.visible
+                        windows: win.liveWindows
+                        originX: compactSurface.x
+                        originY: compactSurface.y
+                        grabArea: win.compactStage
+                        // Le reflet de coin suit le curseur, comme sur le menu.
+                        mouseU: compactHover.hovered
+                            ? Math.max(0, Math.min(1, compactHover.point.position.x
+                                / Math.max(1, compactSurface.width))) : -1
+                        mouseV: compactHover.hovered
+                            ? Math.max(0, Math.min(1, compactHover.point.position.y
+                                / Math.max(1, compactSurface.height))) : -1
+                        Component.onCompleted: configure(win.compactGlassCfg)
 
-                opacity: win.compactContentOpacity
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.bottom: inputRow.top
-                anchors.leftMargin: 20
-                anchors.rightMargin: 20
-                anchors.bottomMargin: shown ? 8 : 0
-                prompts: win.prompts
-                onPromptChosen: function (text) {
-                    win.insertPrompt(text);
-                }
-            }
-
-            // Zone de saisie : « + » (joindre des fichiers), champ « Ask Siri »,
-            // envoi / arrêt.
-            Item {
-                id: inputRow
-
-                opacity: win.compactContentOpacity
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.bottom: parent.bottom
-                anchors.leftMargin: 14
-                anchors.rightMargin: 14
-                anchors.bottomMargin: 14
-                height: 48
-
-                // Clic : ajouter des fichiers. Clic droit : fournisseur d'IA,
-                // nouvelle conversation, Siri IA, réglages.
-                Rectangle {
-                    id: plusButton
-
-                    // Effacé pendant que son menu est ouvert (voir modelChip).
-                    opacity: moreMenu.anchorItem === plusButton ? 0 : 1
-
-                    Behavior on opacity {
-                        NumberAnimation { duration: 120 }
+                        Connections {
+                            target: win
+                            function onCompactGlassCfgChanged() {
+                                compactGlass.configure(win.compactGlassCfg);
+                            }
+                        }
                     }
 
-                    anchors.left: parent.left
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: 44
-                    height: 44
-                    radius: 22
-                    color: "transparent"
-
-                    // Verre de Réglages : même shader et même flou que sa barre de recherche.
-                    GlassPill {
-                        scene: compactTranscript
-                        dark: true
-                        baseColor: (plusMouse.containsMouse || moreMenu.opened) ? win.fieldBaseHover : win.fieldBase
-                        blurValue: win.uiGlassBlur
-                        thickness: 16
+                    HoverHandler {
+                        id: compactHover
                     }
 
-                    SpotlightGlyph {
-                        anchors.centerIn: parent
-                        kind: "plus"
-                        size: 20
-                        lineWidth: 2
-                        color: "white"
+                    // Zone sombre de la fenêtre : un noir en diagonale, le plus profond
+                    // dans le coin haut gauche (noir plein sur le haut), qui s'éclaircit
+                    // vers le bas et vers la droite ; le reste est le verre. Le dégradé
+                    // est incliné de 24 degrés : à gauche le noir descend environ deux
+                    // fois plus bas qu'à droite. Découpé aux coins arrondis.
+                    Item {
+                        id: darkLayer
+
+                        readonly property real angle: 24
+                        // Longueur du dégradé : de l'angle haut gauche à l'angle bas droit.
+                        readonly property real axisLength:
+                            Math.sin(angle * Math.PI / 180) * width
+                            + Math.cos(angle * Math.PI / 180) * height
+
+                        anchors.fill: parent
+                        clip: true
+                        layer.enabled: true
+                        layer.effect: MultiEffect {
+                            maskEnabled: true
+                            maskSource: compactShapeMask
+                            maskThresholdMin: 0.5
+                            maskSpreadAtMin: 1.0
+                        }
+
+                        // Le voile et le noir en diagonale sont atténués en haut (barre des
+                        // boutons) et en bas (zone de saisie, transparente).
+                        Item {
+                            anchors.fill: parent
+                            layer.enabled: true
+                            layer.effect: MultiEffect {
+                                maskEnabled: true
+                                maskSource: darkTopFade
+                            }
+
+                        // Voile noir qui s'épaissit en descendant : la barre des boutons
+                        // (fermer, agrandir, modèle) laisse voir le fond (verre clair),
+                        // puis le noir monte peu à peu, comme sur iOS.
+                        Rectangle {
+                            id: compactVeil
+
+                            anchors.fill: parent
+                            gradient: Gradient {
+                                GradientStop {
+                                    position: 0.0
+                                    color: Qt.rgba(0.012, 0.014, 0.026, win.compactVeilAlpha * 0.22)
+                                }
+                                GradientStop {
+                                    position: Math.min(0.45, 60 / Math.max(1, compactVeil.height))
+                                    color: Qt.rgba(0.012, 0.014, 0.026, win.compactVeilAlpha * 0.62)
+                                }
+                                GradientStop {
+                                    position: Math.min(0.9, 120 / Math.max(1, compactVeil.height))
+                                    color: Qt.rgba(0.012, 0.014, 0.026, win.compactVeilAlpha)
+                                }
+                                GradientStop {
+                                    position: 1.0
+                                    color: Qt.rgba(0.012, 0.014, 0.026, win.compactVeilAlpha)
+                                }
+                            }
+                        }
+
+                            Rectangle {
+                                width: darkLayer.width + darkLayer.height
+                                height: darkLayer.axisLength
+                                x: (darkLayer.width - width) / 2
+                                y: (darkLayer.height - height) / 2
+                                rotation: -darkLayer.angle
+                                gradient: Gradient {
+                                    GradientStop { position: 0.00; color: Qt.rgba(0, 0, 0, 1) }
+                                    GradientStop { position: 0.16; color: Qt.rgba(0, 0, 0, 1) }
+                                    GradientStop { position: 0.60; color: Qt.rgba(0, 0, 0, 0) }
+                                }
+                            }
+                        }
+                    }
+
+                    // Masque du fondu du haut : transparent en haut de la fenêtre, plein à
+                    // partir du bas de la barre des boutons.
+                    Item {
+                        id: darkTopFade
+
+                        visible: false
+                        layer.enabled: true
+                        width: parent.width
+                        height: parent.height
+
+                        Rectangle {
+                            x: 0
+                            y: 0
+                            width: parent.width
+                            height: 78
+                            gradient: Gradient {
+                                GradientStop { position: 0.0; color: Qt.rgba(0, 0, 0, 0.12) }
+                                GradientStop { position: 0.55; color: Qt.rgba(0, 0, 0, 0.7) }
+                                GradientStop { position: 1.0; color: Qt.rgba(0, 0, 0, 1) }
+                            }
+                        }
+
+                        Rectangle {
+                            x: 0
+                            y: 78
+                            width: parent.width
+                            height: Math.max(0, parent.height - 78 - 130)
+                            color: "black"
+                        }
+
+                        // Bas de la fenêtre : le noir s'efface autour de la zone de saisie,
+                        // qui laisse voir le verre (et le texte qui défile derrière).
+                        Rectangle {
+                            x: 0
+                            y: Math.max(78, parent.height - 130)
+                            width: parent.width
+                            height: Math.min(130, Math.max(0, parent.height - 78))
+                            gradient: Gradient {
+                                GradientStop { position: 0.0; color: Qt.rgba(0, 0, 0, 1) }
+                                GradientStop { position: 0.5; color: Qt.rgba(0, 0, 0, 0.45) }
+                                GradientStop { position: 1.0; color: Qt.rgba(0, 0, 0, 0.08) }
+                            }
+                        }
+                    }
+
+                    // Masque des coins arrondis de la fenêtre.
+                    Item {
+                        id: compactShapeMask
+
+                        visible: false
+                        layer.enabled: true
+                        width: parent.width
+                        height: parent.height
+
+                        Rectangle {
+                            anchors.fill: parent
+                            radius: compactSurface.radius
+                            color: "black"
+                        }
                     }
 
                     MouseArea {
-                        id: plusMouse
-
                         anchors.fill: parent
-                        hoverEnabled: true
-                        acceptedButtons: Qt.LeftButton | Qt.RightButton
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: function (mouse) {
-                            if (mouse.button === Qt.RightButton) {
-                                if (moreMenu.opened) {
+                        acceptedButtons: Qt.AllButtons
+                    }
+
+                    // En-tête : on glisse la fenêtre par là.
+                    MouseArea {
+                        id: dragArea
+
+                        z: 2
+                        property real startX: 0
+                        property real startY: 0
+                        property real originX: 0
+                        property real originY: 0
+
+                        x: 0
+                        y: 0
+                        width: parent.width
+                        height: 66
+                        acceptedButtons: Qt.LeftButton
+                        cursorShape: pressed ? Qt.ClosedHandCursor : Qt.ArrowCursor
+                        onPressed: function (mouse) {
+                            var point = mapToItem(stage, mouse.x, mouse.y);
+                            startX = point.x;
+                            startY = point.y;
+                            originX = compactSurface.x;
+                            originY = compactSurface.y;
+                        }
+                        onPositionChanged: function (mouse) {
+                            if (!pressed) {
+                                return;
+                            }
+                            var point = mapToItem(stage, mouse.x, mouse.y);
+                            win.compactUserX = Math.max(0, Math.min(originX + point.x - startX,
+                                win.width - compactSurface.width));
+                            win.compactUserY = Math.max(0, Math.min(originY + point.y - startY,
+                                win.height - compactSurface.height));
+                        }
+                        onDoubleClicked: win.resetCompactGeometry()
+                    }
+
+                    // Fermer.
+                    Rectangle {
+                        id: closeButton
+
+                        z: 3
+                        opacity: win.compactContentOpacity
+                        x: 16
+                        y: 16
+                        width: 38
+                        height: 38
+                        radius: 19
+                        color: "transparent"
+
+                        // Verre de Réglages : même shader et même flou que sa barre de recherche.
+                        GlassPill {
+                            scene: compactTranscript
+                            // Le texte blanc qui défile sous la barre du haut éclairait trop le
+                            // bouton : il n'en reste qu'une trace.
+                            sceneGain: 0.25
+                            dark: true
+                            baseColor: closeMouse.containsMouse ? win.pillBaseHover : win.pillBase
+                            blurValue: win.uiGlassBlur
+                            thickness: 14
+                        }
+
+                        SpotlightGlyph {
+                            anchors.centerIn: parent
+                            kind: "close"
+                            size: 15
+                            lineWidth: 2.2
+                            color: "white"
+                        }
+
+                        MouseArea {
+                            id: closeMouse
+
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: win.closeSpotlight()
+                        }
+                    }
+
+                    // Ouvrir la conversation dans l'application Siri IA.
+                    Rectangle {
+                        z: 3
+                        visible: win.assistantEnabled
+                        opacity: win.compactContentOpacity
+                        x: parent.width - width - 16
+                        y: 16
+                        width: 38
+                        height: 38
+                        radius: 19
+                        color: "transparent"
+
+                        // Verre de Réglages : même shader et même flou que sa barre de recherche.
+                        GlassPill {
+                            scene: compactTranscript
+                            // Le texte blanc qui défile sous la barre du haut éclairait trop le
+                            // bouton : il n'en reste qu'une trace.
+                            sceneGain: 0.25
+                            dark: true
+                            baseColor: expandMouse.containsMouse ? win.pillBaseHover : win.pillBase
+                            blurValue: win.uiGlassBlur
+                            thickness: 14
+                        }
+
+                        SpotlightGlyph {
+                            anchors.centerIn: parent
+                            kind: "expand"
+                            size: 16
+                            lineWidth: 2
+                            color: "white"
+                        }
+
+                        MouseArea {
+                            id: expandMouse
+
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: win.expandToAssistant()
+                        }
+                    }
+
+                    // Modèle d'IA utilisé pour la prochaine question : un clic ouvre
+                    // la liste des modèles (comme dans l'application Siri IA).
+                    Rectangle {
+                        id: modelChip
+
+                        z: 3
+                        // 0 pendant que son menu est ouvert (le menu est la puce agrandie).
+                        property real menuHide: moreMenu.anchorItem === modelChip ? 0 : 1
+
+                        Behavior on menuHide {
+                            NumberAnimation { duration: 120 }
+                        }
+
+                        visible: !!win.chat
+                        opacity: win.compactContentOpacity * menuHide
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        y: 20
+                        height: 30
+                        width: Math.min(chipRow.implicitWidth + 24,
+                            Math.max(60, parent.width - 2 * (16 + 38 + 12)))
+                        radius: 15
+                        color: "transparent"
+
+                        // Verre de Réglages : même shader et même flou que sa barre de recherche.
+                        GlassPill {
+                            scene: compactTranscript
+                            sceneGain: 0.25
+                            dark: true
+                            baseColor: (chipMouse.containsMouse || (moreMenu.opened && win.modelMenuShown)) ? win.pillBaseHover : win.pillBase
+                            blurValue: win.uiGlassBlur
+                            thickness: 14
+                        }
+
+                        Row {
+                            id: chipRow
+
+                            anchors.centerIn: parent
+                            spacing: 6
+
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                // Limite calculée sur la fenêtre (et non sur la puce) :
+                                // sinon la largeur de la puce dépendrait de la sienne.
+                                width: Math.min(implicitWidth,
+                                    Math.max(40, compactSurface.width - 2 * (16 + 38 + 12) - 24 - 18))
+                                elide: Text.ElideRight
+                                text: win.chat ? win.chat.providerLabel(win.chat.activeProvider) : ""
+                                font.pixelSize: 13
+                                color: Qt.rgba(1, 1, 1, 0.92)
+                            }
+
+                            SpotlightGlyph {
+                                anchors.verticalCenter: parent.verticalCenter
+                                kind: "chevronDown"
+                                size: 12
+                                lineWidth: 2
+                                color: Qt.rgba(1, 1, 1, 0.7)
+                            }
+                        }
+
+                        MouseArea {
+                            id: chipMouse
+
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                if (moreMenu.opened && win.modelMenuShown) {
                                     moreMenu.close();
                                 } else {
-                                    win.openAiMenu();
+                                    win.openModelMenu();
                                 }
-                            } else {
-                                win.pickFiles();
                             }
                         }
                     }
-                }
 
-                Rectangle {
-                    id: aiInputPill
+                    ChatTranscript {
+                        id: compactTranscript
 
-                    anchors.left: plusButton.right
-                    anchors.right: parent.right
-                    anchors.leftMargin: 8
-                    anchors.rightMargin: sendButton.visible ? sendButton.width + 8 : 0
-                    anchors.verticalCenter: parent.verticalCenter
-                    height: 44
-                    radius: 22
-                    // Verre de Réglages (comme sa barre de recherche) : le texte qui
-                    // défile derrière est vu à travers, réfracté sur les bords.
-                    color: "transparent"
+                        // Le fil est coupé par un rectangle, à 18 px des côtés : dans les
+                        // coins arrondis de la fenêtre, ses quelques premiers et derniers
+                        // pixels sortaient de l'arrondi (le texte qui défile y apparaissait
+                        // hors de la fenêtre). Le rectangle est donc raccourci de cette
+                        // hauteur en haut et en bas ; les marges intérieures (topInset,
+                        // bottomInset) sont réduites d'autant : rien ne bouge à l'écran.
+                        readonly property real cornerInset: win.cornerClearance(win.compactRadius, 18)
 
-                    // Même fond que le bouton « + » : il ne s'éclaircit plus quand la
-                    // barre a le focus (il l'avait presque toujours : blanc et opaque).
-                    GlassPill {
-                        scene: compactTranscript
-                        dark: true
-                        baseColor: win.fieldBase
-                        blurValue: win.uiGlassBlur
-                        thickness: 18
+                        opacity: win.compactContentOpacity
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        anchors.bottom: parent.bottom
+                        // Le texte commence sous la barre mais défile jusqu'en haut : il
+                        // s'estompe dans le fondu noir (topFadeOverlay), sans coupure.
+                        anchors.topMargin: cornerInset
+                        topInset: 74 - cornerInset
+                        anchors.leftMargin: 18
+                        anchors.rightMargin: 18
+                        // Le texte défile jusque sous la zone de saisie (verre) : le dernier
+                        // message s'arrête juste au-dessus des fichiers, des prompts et de
+                        // la barre de saisie.
+                        anchors.bottomMargin: cornerInset
+                        bottomInset: compactSurface.height
+                            - Math.min(inputRow.y, promptBar.shown ? promptBar.y : inputRow.y,
+                                attachStrip.shown ? attachStrip.y : inputRow.y) + 8 - cornerInset
+                        compact: true
+                        userColor: Qt.rgba(1, 1, 1, 0.16)
+                        emptyText: i18n("How can I help?")
+                        messages: win.chat ? win.chat.currentMessages : []
+                        busy: win.chat ? win.chat.currentBusy : false
+                        providerNames: win.chat
+                            ? [win.chat.providerName(0), win.chat.providerName(1), win.chat.providerName(2),
+                                win.chat.providerName(3)]
+                            : ["Gemini", "GLM", "", "Groq"]
+                        onCopyRequested: function (text) {
+                            if (win.backend) {
+                                win.backend.setClipboardText(text);
+                            }
+                        }
+                        onImageClicked: function (path) {
+                            imageViewer.show(path);
+                        }
                     }
 
-                    TextInput {
-                        id: aiField
+                    // Fondu noir du haut : le texte de la conversation défile sous la barre
+                    // (fermer, agrandir, modèle) et s'estompe de plus en plus en montant,
+                    // jusqu'à disparaître dans le noir tout en haut (comme sur iOS).
+                    Rectangle {
+                        id: topFadeOverlay
 
-                        x: 18
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: parent.width - 36
-                        color: "white"
-                        selectionColor: Qt.rgba(1, 1, 1, 0.3)
-                        selectedTextColor: "white"
-                        font.pixelSize: 16
-                        clip: true
-                        inputMethodHints: Qt.ImhNoPredictiveText
-                        onTextChanged: {
-                            if (text !== win.query) {
-                                win.query = text;
+                        z: 1
+                        opacity: win.compactContentOpacity
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        height: Math.min(parent.height, 104)
+                        radius: compactSurface.radius
+                        gradient: Gradient {
+                            GradientStop { position: 0.0; color: Qt.rgba(0, 0, 0, 0.97) }
+                            GradientStop { position: 0.35; color: Qt.rgba(0, 0, 0, 0.86) }
+                            GradientStop { position: 0.74; color: Qt.rgba(0, 0, 0, 0.22) }
+                            GradientStop { position: 1.0; color: Qt.rgba(0, 0, 0, 0.0) }
+                        }
+                    }
+
+                    // Léger assombrissement du bas : le texte qui défile sous la barre de
+                    // saisie reste lisible derrière les pastilles, sans cacher le verre.
+                    Rectangle {
+                        id: bottomFadeOverlay
+
+                        z: 1
+                        opacity: win.compactContentOpacity
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.bottom: parent.bottom
+                        height: Math.min(parent.height - 80, 150)
+                        radius: compactSurface.radius
+                        gradient: Gradient {
+                            GradientStop { position: 0.0; color: Qt.rgba(0, 0, 0, 0.0) }
+                            GradientStop { position: 0.6; color: Qt.rgba(0, 0, 0, 0.22) }
+                            GradientStop { position: 1.0; color: Qt.rgba(0, 0, 0, 0.34) }
+                        }
+                    }
+
+                    // Fichiers joints (pastilles) et message éventuel.
+                    Flow {
+                        id: attachStrip
+
+                        opacity: win.compactContentOpacity
+                        readonly property bool shown: (!!win.chat && win.chat.attachments.length > 0)
+                            || win.attachNotice.length > 0
+
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.bottom: promptBar.top
+                        anchors.leftMargin: 20
+                        anchors.rightMargin: 20
+                        anchors.bottomMargin: shown ? 8 : 0
+                        height: shown ? implicitHeight : 0
+                        visible: shown
+                        spacing: 6
+
+                        Repeater {
+                            model: win.chat ? win.chat.attachments : []
+
+                            delegate: AttachmentCard {
+                                id: chip
+
+                                required property var modelData
+                                required property int index
+
+                                path: modelData.path
+                                name: modelData.name
+                                isDir: modelData.isDir === true
+                                fill: Qt.rgba(1, 1, 1, 0.16)
+                                onOpenRequested: imageViewer.show(chip.path)
+                                onRemoveRequested: {
+                                    if (win.chat) {
+                                        win.chat.removeAttachment(chip.index);
+                                    }
+                                }
                             }
                         }
 
                         Text {
-                            visible: aiField.text.length === 0 && aiField.preeditText.length === 0
-                            text: i18n("Ask Siri AI…")
-                            font: aiField.font
-                            color: Qt.rgba(1, 1, 1, 0.5)
+                            visible: win.attachNotice.length > 0
+                            height: 26
+                            verticalAlignment: Text.AlignVCenter
+                            text: win.attachNotice
+                            font.pixelSize: 12
+                            color: "#FFB454"
                         }
+                    }
 
-                        Keys.onPressed: function (event) {
-                            if (moreMenu.opened || contextMenu.opened) {
-                                if (event.key === Qt.Key_Escape) {
-                                    moreMenu.close();
-                                    contextMenu.close();
-                                }
-                                event.accepted = true;
-                                return;
+                    // Raccourcis de prompts : au-dessus de la zone de saisie, sous les
+                    // fichiers joints. Aucune place n'est prise s'il n'y en a pas.
+                    PromptBar {
+                        id: promptBar
+
+                        opacity: win.compactContentOpacity
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.bottom: inputRow.top
+                        anchors.leftMargin: 20
+                        anchors.rightMargin: 20
+                        anchors.bottomMargin: shown ? 8 : 0
+                        prompts: win.prompts
+                        onPromptChosen: function (text) {
+                            win.insertPrompt(text);
+                        }
+                    }
+
+                    // Zone de saisie : « + » (joindre des fichiers), champ « Ask Siri »,
+                    // envoi / arrêt.
+                    Item {
+                        id: inputRow
+
+                        opacity: win.compactContentOpacity
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.bottom: parent.bottom
+                        anchors.leftMargin: 14
+                        anchors.rightMargin: 14
+                        anchors.bottomMargin: 14
+                        height: 48
+
+                        // Clic : ajouter des fichiers. Clic droit : fournisseur d'IA,
+                        // nouvelle conversation, Siri IA, réglages.
+                        Rectangle {
+                            id: plusButton
+
+                            // Effacé pendant que son menu est ouvert (voir modelChip).
+                            opacity: moreMenu.anchorItem === plusButton ? 0 : 1
+
+                            Behavior on opacity {
+                                NumberAnimation { duration: 120 }
                             }
-                            if (event.key === Qt.Key_Escape) {
-                                if (win.query.length > 0) {
-                                    win.query = "";
-                                } else {
-                                    win.closeSpotlight();
+
+                            anchors.left: parent.left
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 44
+                            height: 44
+                            radius: 22
+                            color: "transparent"
+
+                            // Verre de Réglages : même shader et même flou que sa barre de recherche.
+                            GlassPill {
+                                scene: compactTranscript
+                                dark: true
+                                baseColor: (plusMouse.containsMouse || moreMenu.opened) ? win.fieldBaseHover : win.fieldBase
+                                blurValue: win.uiGlassBlur
+                                thickness: 16
+                            }
+
+                            SpotlightGlyph {
+                                anchors.centerIn: parent
+                                kind: "plus"
+                                size: 20
+                                lineWidth: 2
+                                color: "white"
+                            }
+
+                            MouseArea {
+                                id: plusMouse
+
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: function (mouse) {
+                                    if (mouse.button === Qt.RightButton) {
+                                        if (moreMenu.opened) {
+                                            moreMenu.close();
+                                        } else {
+                                            win.openAiMenu();
+                                        }
+                                    } else {
+                                        win.pickFiles();
+                                    }
                                 }
-                                event.accepted = true;
-                            } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-                                win.askAi(win.query);
-                                event.accepted = true;
-                            } else if (event.matches(StandardKey.Paste)) {
-                                // Image ou fichiers : joints (sinon le texte est collé).
-                                if (win.pasteAttachments()) {
-                                    event.accepted = true;
+                            }
+                        }
+
+                        Rectangle {
+                            id: aiInputPill
+
+                            anchors.left: plusButton.right
+                            anchors.right: parent.right
+                            anchors.leftMargin: 8
+                            anchors.rightMargin: sendButton.visible ? sendButton.width + 8 : 0
+                            anchors.verticalCenter: parent.verticalCenter
+                            height: 44
+                            radius: 22
+                            // Verre de Réglages (comme sa barre de recherche) : le texte qui
+                            // défile derrière est vu à travers, réfracté sur les bords.
+                            color: "transparent"
+
+                            // Même fond que le bouton « + » : il ne s'éclaircit plus quand la
+                            // barre a le focus (il l'avait presque toujours : blanc et opaque).
+                            GlassPill {
+                                scene: compactTranscript
+                                dark: true
+                                baseColor: win.fieldBase
+                                blurValue: win.uiGlassBlur
+                                thickness: 18
+                            }
+
+                            TextInput {
+                                id: aiField
+
+                                x: 18
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: parent.width - 36
+                                color: "white"
+                                selectionColor: Qt.rgba(1, 1, 1, 0.3)
+                                selectedTextColor: "white"
+                                font.pixelSize: 16
+                                clip: true
+                                inputMethodHints: Qt.ImhNoPredictiveText
+                                // Créé après la saisie : il reprend le texte en cours.
+                                Component.onCompleted: text = win.query
+                                onTextChanged: {
+                                    if (text !== win.query) {
+                                        win.query = text;
+                                    }
+                                }
+
+                                Text {
+                                    visible: aiField.text.length === 0 && aiField.preeditText.length === 0
+                                    text: i18n("Ask Siri AI…")
+                                    font: aiField.font
+                                    color: Qt.rgba(1, 1, 1, 0.5)
+                                }
+
+                                Keys.onPressed: function (event) {
+                                    if (moreMenu.opened || contextMenu.opened) {
+                                        if (event.key === Qt.Key_Escape) {
+                                            moreMenu.close();
+                                            contextMenu.close();
+                                        }
+                                        event.accepted = true;
+                                        return;
+                                    }
+                                    if (event.key === Qt.Key_Escape) {
+                                        if (win.query.length > 0) {
+                                            win.query = "";
+                                        } else {
+                                            win.closeSpotlight();
+                                        }
+                                        event.accepted = true;
+                                    } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                                        win.askAi(win.query);
+                                        event.accepted = true;
+                                    } else if (event.matches(StandardKey.Paste)) {
+                                        // Image ou fichiers : joints (sinon le texte est collé).
+                                        if (win.pasteAttachments()) {
+                                            event.accepted = true;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Flèche d'envoi pendant la saisie ; carré d'arrêt pendant que
+                        // l'assistant répond ; absent le reste du temps (pas de micro).
+                        Rectangle {
+                            id: sendButton
+
+                            readonly property bool busy: win.chat ? win.chat.currentBusy : false
+                            // Du texte, ou une image / un fichier prêt à partir.
+                            readonly property bool typing: win.query.trim().length > 0
+                                || (!!win.chat && win.chat.hasFresh)
+
+                            visible: busy || typing
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 44
+                            height: 44
+                            radius: 22
+                            color: win.accent
+
+                            SpotlightGlyph {
+                                visible: !sendButton.busy
+                                anchors.centerIn: parent
+                                kind: "send"
+                                size: 20
+                                lineWidth: 2.2
+                                color: "white"
+                            }
+
+                            Rectangle {
+                                visible: sendButton.busy
+                                anchors.centerIn: parent
+                                width: 13
+                                height: 13
+                                radius: 3.5
+                                color: "white"
+                            }
+
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    if (sendButton.busy) {
+                                        if (win.chat) {
+                                            win.chat.cancel();
+                                        }
+                                    } else {
+                                        win.askAi(win.query);
+                                    }
                                 }
                             }
                         }
                     }
-                }
 
-                // Flèche d'envoi pendant la saisie ; carré d'arrêt pendant que
-                // l'assistant répond ; absent le reste du temps (pas de micro).
-                Rectangle {
-                    id: sendButton
+                    // Poignées de redimensionnement : bords et coins.
+                    // edges : 1 = gauche, 2 = droite, 4 = haut, 8 = bas.
+                    Repeater {
+                        model: [
+                            { "edges": 1, "cursor": Qt.SizeHorCursor },
+                            { "edges": 2, "cursor": Qt.SizeHorCursor },
+                            { "edges": 4, "cursor": Qt.SizeVerCursor },
+                            { "edges": 8, "cursor": Qt.SizeVerCursor },
+                            { "edges": 5, "cursor": Qt.SizeFDiagCursor },
+                            { "edges": 10, "cursor": Qt.SizeFDiagCursor },
+                            { "edges": 6, "cursor": Qt.SizeBDiagCursor },
+                            { "edges": 9, "cursor": Qt.SizeBDiagCursor }
+                        ]
 
-                    readonly property bool busy: win.chat ? win.chat.currentBusy : false
-                    // Du texte, ou une image / un fichier prêt à partir.
-                    readonly property bool typing: win.query.trim().length > 0
-                        || (!!win.chat && win.chat.hasFresh)
+                        delegate: MouseArea {
+                            id: grip
 
-                    visible: busy || typing
-                    anchors.right: parent.right
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: 44
-                    height: 44
-                    radius: 22
-                    color: win.accent
+                            required property var modelData
 
-                    SpotlightGlyph {
-                        visible: !sendButton.busy
-                        anchors.centerIn: parent
-                        kind: "send"
-                        size: 20
-                        lineWidth: 2.2
-                        color: "white"
-                    }
+                            readonly property bool atLeft: (modelData.edges & 1) !== 0
+                            readonly property bool atRight: (modelData.edges & 2) !== 0
+                            readonly property bool atTop: (modelData.edges & 4) !== 0
+                            readonly property bool atBottom: (modelData.edges & 8) !== 0
+                            readonly property bool corner: (atLeft || atRight) && (atTop || atBottom)
+                            property real startX: 0
+                            property real startY: 0
+                            property real originX: 0
+                            property real originY: 0
+                            property real originWidth: 0
+                            property real originHeight: 0
 
-                    Rectangle {
-                        visible: sendButton.busy
-                        anchors.centerIn: parent
-                        width: 13
-                        height: 13
-                        radius: 3.5
-                        color: "white"
-                    }
-
-                    MouseArea {
-                        anchors.fill: parent
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: {
-                            if (sendButton.busy) {
-                                if (win.chat) {
-                                    win.chat.cancel();
+                            z: 30
+                            width: corner ? 20 : ((atLeft || atRight) ? 8 : parent.width - 40)
+                            height: corner ? 20 : ((atTop || atBottom) ? 8 : parent.height - 40)
+                            x: atLeft ? 0 : (atRight ? parent.width - width : 20)
+                            y: atTop ? 0 : (atBottom ? parent.height - height : 20)
+                            acceptedButtons: Qt.LeftButton
+                            cursorShape: modelData.cursor
+                            onPressed: function (mouse) {
+                                var point = mapToItem(stage, mouse.x, mouse.y);
+                                startX = point.x;
+                                startY = point.y;
+                                originX = compactSurface.x;
+                                originY = compactSurface.y;
+                                originWidth = compactSurface.width;
+                                originHeight = compactSurface.height;
+                            }
+                            onPositionChanged: function (mouse) {
+                                if (!pressed) {
+                                    return;
                                 }
-                            } else {
-                                win.askAi(win.query);
+                                var point = mapToItem(stage, mouse.x, mouse.y);
+                                var dx = point.x - startX;
+                                var dy = point.y - startY;
+                                var maxWidth = win.width - 20;
+                                var maxHeight = win.height - 20;
+                                var newX = originX;
+                                var newY = originY;
+                                var newWidth = originWidth;
+                                var newHeight = originHeight;
+                                if (atRight) {
+                                    newWidth = originWidth + dx;
+                                } else if (atLeft) {
+                                    newWidth = originWidth - dx;
+                                }
+                                if (atBottom) {
+                                    newHeight = originHeight + dy;
+                                } else if (atTop) {
+                                    newHeight = originHeight - dy;
+                                }
+                                newWidth = Math.max(compactSurface.minWidth, Math.min(maxWidth, newWidth));
+                                newHeight = Math.max(compactSurface.minHeight, Math.min(maxHeight, newHeight));
+                                if (atLeft) {
+                                    newX = originX + originWidth - newWidth;
+                                }
+                                if (atTop) {
+                                    newY = originY + originHeight - newHeight;
+                                }
+                                // Reste dans l'écran.
+                                newX = Math.max(0, Math.min(newX, win.width - newWidth));
+                                newY = Math.max(0, Math.min(newY, win.height - newHeight));
+                                win.compactUserX = newX;
+                                win.compactUserY = newY;
+                                win.compactUserWidth = newWidth;
+                                win.compactUserHeight = newHeight;
                             }
                         }
-                    }
-                }
-            }
-
-            // Poignées de redimensionnement : bords et coins.
-            // edges : 1 = gauche, 2 = droite, 4 = haut, 8 = bas.
-            Repeater {
-                model: [
-                    { "edges": 1, "cursor": Qt.SizeHorCursor },
-                    { "edges": 2, "cursor": Qt.SizeHorCursor },
-                    { "edges": 4, "cursor": Qt.SizeVerCursor },
-                    { "edges": 8, "cursor": Qt.SizeVerCursor },
-                    { "edges": 5, "cursor": Qt.SizeFDiagCursor },
-                    { "edges": 10, "cursor": Qt.SizeFDiagCursor },
-                    { "edges": 6, "cursor": Qt.SizeBDiagCursor },
-                    { "edges": 9, "cursor": Qt.SizeBDiagCursor }
-                ]
-
-                delegate: MouseArea {
-                    id: grip
-
-                    required property var modelData
-
-                    readonly property bool atLeft: (modelData.edges & 1) !== 0
-                    readonly property bool atRight: (modelData.edges & 2) !== 0
-                    readonly property bool atTop: (modelData.edges & 4) !== 0
-                    readonly property bool atBottom: (modelData.edges & 8) !== 0
-                    readonly property bool corner: (atLeft || atRight) && (atTop || atBottom)
-                    property real startX: 0
-                    property real startY: 0
-                    property real originX: 0
-                    property real originY: 0
-                    property real originWidth: 0
-                    property real originHeight: 0
-
-                    z: 30
-                    width: corner ? 20 : ((atLeft || atRight) ? 8 : parent.width - 40)
-                    height: corner ? 20 : ((atTop || atBottom) ? 8 : parent.height - 40)
-                    x: atLeft ? 0 : (atRight ? parent.width - width : 20)
-                    y: atTop ? 0 : (atBottom ? parent.height - height : 20)
-                    acceptedButtons: Qt.LeftButton
-                    cursorShape: modelData.cursor
-                    onPressed: function (mouse) {
-                        var point = mapToItem(stage, mouse.x, mouse.y);
-                        startX = point.x;
-                        startY = point.y;
-                        originX = compactSurface.x;
-                        originY = compactSurface.y;
-                        originWidth = compactSurface.width;
-                        originHeight = compactSurface.height;
-                    }
-                    onPositionChanged: function (mouse) {
-                        if (!pressed) {
-                            return;
-                        }
-                        var point = mapToItem(stage, mouse.x, mouse.y);
-                        var dx = point.x - startX;
-                        var dy = point.y - startY;
-                        var maxWidth = win.width - 20;
-                        var maxHeight = win.height - 20;
-                        var newX = originX;
-                        var newY = originY;
-                        var newWidth = originWidth;
-                        var newHeight = originHeight;
-                        if (atRight) {
-                            newWidth = originWidth + dx;
-                        } else if (atLeft) {
-                            newWidth = originWidth - dx;
-                        }
-                        if (atBottom) {
-                            newHeight = originHeight + dy;
-                        } else if (atTop) {
-                            newHeight = originHeight - dy;
-                        }
-                        newWidth = Math.max(compactSurface.minWidth, Math.min(maxWidth, newWidth));
-                        newHeight = Math.max(compactSurface.minHeight, Math.min(maxHeight, newHeight));
-                        if (atLeft) {
-                            newX = originX + originWidth - newWidth;
-                        }
-                        if (atTop) {
-                            newY = originY + originHeight - newHeight;
-                        }
-                        // Reste dans l'écran.
-                        newX = Math.max(0, Math.min(newX, win.width - newWidth));
-                        newY = Math.max(0, Math.min(newY, win.height - newHeight));
-                        win.compactUserX = newX;
-                        win.compactUserY = newY;
-                        win.compactUserWidth = newWidth;
-                        win.compactUserHeight = newHeight;
                     }
                 }
             }
