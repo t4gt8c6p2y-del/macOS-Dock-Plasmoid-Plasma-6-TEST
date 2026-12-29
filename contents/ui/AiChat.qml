@@ -886,17 +886,28 @@ Item {
         });
         conversation.updated = Date.now();
         touch();
+        requestAnswer(conversation, providerIndex, forced);
+        return true;
+    }
 
+    // Envoie au fournisseur une conversation qui finit par une question.
+    function requestAnswer(conversation, providerIndex, forced) {
+        var conversationId = conversation.id;
         busy = true;
-        busyConversationId = conversation.id;
+        busyConversationId = conversationId;
 
         var problem = providerProblem(providerIndex);
         if (problem.length > 0) {
-            finishAnswer(conversation.id, providerIndex, false, problem);
-            return true;
+            finishAnswer(conversationId, providerIndex, false, problem);
+            return;
         }
-        var conversationId = conversation.id;
-        loadAttachments(joined, function (context) {
+        // Les images voyagent avec leur message : seuls les dossiers et fichiers
+        // joints sont relus ici.
+        var files = (Array.isArray(conversation.attachments) ? conversation.attachments : [])
+            .filter(function (item) {
+                return !isImageAttachment(item);
+            });
+        loadAttachments(files, function (context) {
             var messages = chat.requestMessages(chat.conversationById(conversationId) || conversation);
             chat.encodeImages(messages);
             if (context.length > 0 && messages.length > 0) {
@@ -906,6 +917,132 @@ Item {
                 chat.finishAnswer(conversationId, providerIndex, ok, answer, sources, meta);
             }, { "forceSearch": forced });
         });
+    }
+
+    // --- Modifier, régénérer, continuer dans une branche -------------------------
+    function messageAt(conversation, index) {
+        return conversation && index >= 0 && index < conversation.messages.length
+            ? conversation.messages[index] : null;
+    }
+
+    function branchTitle(title) {
+        var suffix = " " + i18n("(branch)");
+        var base = String(title);
+        return base.slice(-suffix.length) === suffix ? base : base + suffix;
+    }
+
+    // Nouvelle conversation faite des « count » premiers messages de « source ».
+    // Elle devient la conversation en cours ; « source » n'est pas modifiée.
+    function copyConversation(source, count) {
+        var conversation = {
+            "id": newId(),
+            "title": branchTitle(source.title),
+            "created": Date.now(),
+            "updated": Date.now(),
+            "pinned": false,
+            "attachments": JSON.parse(JSON.stringify(source.attachments || [])),
+            "messages": JSON.parse(JSON.stringify(source.messages.slice(0, count)))
+        };
+        conversations = [conversation].concat(conversations);
+        currentId = conversation.id;
+        scheduleSave();
+        return conversation;
+    }
+
+    function branchFrom(index) {
+        var source = conversationById(currentId);
+        if (!messageAt(source, index)) {
+            return false;
+        }
+        copyConversation(source, index + 1);
+        return true;
+    }
+
+    // Prépare la reprise à la question « index » : ce qui la suit est retiré.
+    // S'il y a d'autres questions après elle, rien n'est perdu : la conversation
+    // d'origine reste telle quelle et la suite va dans une branche.
+    function rewindTo(index) {
+        var source = conversationById(currentId);
+        var message = messageAt(source, index);
+        if (busy || !message || message.role !== "user") {
+            return null;
+        }
+        var hasLater = source.messages.slice(index + 1).some(function (later) {
+            return later.role === "user";
+        });
+        if (hasLater) {
+            return copyConversation(source, index + 1);
+        }
+        source.messages.length = index + 1;
+        return source;
+    }
+
+    // Nouvelle réponse à une question, avec l'IA choisie en ce moment.
+    function regenerate(index, options) {
+        var conversation = rewindTo(index);
+        if (!conversation) {
+            return false;
+        }
+        conversation.messages[index].provider = activeProvider;
+        conversation.updated = Date.now();
+        touch();
+        requestAnswer(conversation, activeProvider, Boolean(options && options.forceSearch));
+        return true;
+    }
+
+    // Remplace le texte d'une question et redemande la réponse. Les images déjà
+    // envoyées avec elle sont gardées ; les pièces jointes ajoutées depuis partent
+    // avec le nouveau texte.
+    function editMessage(index, text, options) {
+        var question = String(text).trim();
+        var source = conversationById(currentId);
+        var previous = messageAt(source, index);
+        if (busy || !previous || previous.role !== "user") {
+            return false;
+        }
+        var kept = Array.isArray(previous.images) ? previous.images : [];
+        if (question.length === 0 && kept.length === 0 && !hasFresh) {
+            return false;
+        }
+        // Lues avant rewindTo : changer de conversation recharge les pièces jointes.
+        var addedImages = attachments.filter(isImageAttachment).map(function (item) {
+            return { "path": item.path, "name": item.name };
+        });
+        var joined = attachments.filter(function (item) {
+            return !isImageAttachment(item);
+        }).map(function (item) {
+            return Object.assign({}, item, { "fresh": false });
+        });
+        // Le titre tiré de la première question suit sa nouvelle version.
+        var retitle = index === 0 && question.length > 0
+            && source.title === shorten(previous.text);
+
+        var conversation = rewindTo(index);
+        if (conversation !== source) {
+            // Branche : les pièces jointes pas encore envoyées partent avec elle.
+            source.attachments = (source.attachments || []).filter(function (item) {
+                return item.fresh !== true;
+            });
+        }
+        conversation.attachments = joined;
+        attachments = joined.slice();
+        conversation.messages[index] = {
+            "role": "user",
+            "text": question,
+            "time": Date.now(),
+            "provider": activeProvider,
+            "attached": joined.map(function (item) {
+                return item.name;
+            }),
+            "images": kept.concat(addedImages)
+        };
+        if (retitle) {
+            conversation.title = conversation === source
+                ? shorten(question) : branchTitle(shorten(question));
+        }
+        conversation.updated = Date.now();
+        touch();
+        requestAnswer(conversation, activeProvider, Boolean(options && options.forceSearch));
         return true;
     }
 

@@ -161,6 +161,10 @@ PlasmoidItem {
         Plasmoid.configuration.spotlightMenuSpeed, 1, 0.25, 4)
     readonly property real spotlightOpenSpeed: boundedNumber(
         Plasmoid.configuration.spotlightOpenSpeed, 1, 0.25, 4)
+    readonly property bool spotlightOpenAnimation:
+        Plasmoid.configuration.spotlightOpenAnimation !== false
+    readonly property bool spotlightCloseAnimation:
+        Plasmoid.configuration.spotlightCloseAnimation !== false
     // Angles de tous les menus (Spotlight, Siri IA, Dock) et du surlignage de
     // l'entrée survolée (par défaut les mêmes que le menu).
     readonly property real menuCornerRadius: Math.round(boundedNumber(
@@ -5213,7 +5217,8 @@ PlasmoidItem {
         onAssistantRequested: root.openSiriWindow(false)
         onScreenshotRequested: {
             if (root.spotlightWindow) {
-                root.spotlightWindow.closeSpotlight();
+                // Sans animation : le Spotlight ne doit pas être sur la capture.
+                root.spotlightWindow.closeSpotlight(true);
             }
             root.startScreenshot();
         }
@@ -5412,6 +5417,8 @@ PlasmoidItem {
             menuSpec: root.spotlightMenuSpec
             menuAnimationSpeed: root.spotlightMenuSpeed
             openAnimationSpeed: root.spotlightOpenSpeed
+            openAnimationEnabled: root.spotlightOpenAnimation
+            closeAnimationEnabled: root.spotlightCloseAnimation
             menuCornerRadius: root.menuCornerRadius
             menuItemCornerRadius: root.menuItemCornerRadius
             uiGlassBlur: root.glassUiBlur

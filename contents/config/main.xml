@@ -269,6 +269,14 @@
     <entry name="spotlightOpenSpeed" type="Double">
       <default>1.0</default>
     </entry>
+    <!-- Animations « goutte d'eau » du Spotlight : à l'ouverture, et à la
+      fermeture (la même à l'envers). La vitesse ci-dessus vaut pour les deux. -->
+    <entry name="spotlightOpenAnimation" type="Bool">
+      <default>true</default>
+    </entry>
+    <entry name="spotlightCloseAnimation" type="Bool">
+      <default>true</default>
+    </entry>
     <!--
       Flou du Liquid Glass des barres et des boutons de Spotlight et de Siri IA
       (barre de recherche, barre de saisie, boutons ronds). Même échelle que le

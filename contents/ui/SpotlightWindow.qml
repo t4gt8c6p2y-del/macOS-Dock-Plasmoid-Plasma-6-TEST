@@ -68,8 +68,17 @@ Window {
     property real menuChroma: 0.3
     property real menuSpec: 0.7
     property real menuAnimationSpeed: 1
-    // Vitesse de l'ouverture « goutte d'eau » (réglage de l'onglet Spotlight).
+    // Ouverture et fermeture « goutte d'eau » (réglages de l'onglet Spotlight) :
+    // vitesse commune, et chacune peut être désactivée.
     property real openAnimationSpeed: 1
+    property bool openAnimationEnabled: true
+    property bool closeAnimationEnabled: true
+    // Vrai pendant l'animation de fermeture : la fenêtre est encore à l'écran
+    // mais ne prend plus ni le clavier ni la souris. (Ne pas nommer « closing » :
+    // c'est déjà un signal de Window.)
+    property bool hiding: false
+    // Fermeture de la fenêtre de conversation : 0 = forme de la barre, 1 = goutte.
+    property real compactShrink: 0
     // Angles des menus et du surlignage de l'entrée survolée (réglages de Spotlight).
     property real menuCornerRadius: 14
     property real menuItemCornerRadius: 10
@@ -258,6 +267,85 @@ Window {
         onTriggered: win.startDrop()
     }
 
+    // --- Fermeture : l'ouverture à l'envers, la goutte rétrécit ------------------
+    // Barre et menu : dropProgress revient à 0 (le menu rentre dans la barre, la
+    // barre redevient une goutte), puis la goutte s'efface. Rien ne tourne une
+    // fois la fenêtre cachée.
+    ParallelAnimation {
+        id: dropClose
+
+        property int total: 380
+
+        NumberAnimation {
+            target: win
+            property: "dropProgress"
+            to: 0
+            duration: dropClose.total
+        }
+
+        SequentialAnimation {
+            PauseAnimation { duration: Math.round(dropClose.total * 0.7) }
+
+            NumberAnimation {
+                target: stage
+                property: "opacity"
+                to: 0
+                duration: Math.round(dropClose.total * 0.3)
+            }
+        }
+
+        onFinished: win.hideNow()
+    }
+
+    // Fenêtre de conversation : le contenu s'efface, la fenêtre redevient la barre
+    // (l'inverse de compactIntro), puis la barre se resserre en goutte.
+    ParallelAnimation {
+        id: compactClose
+
+        property int total: 420
+
+        NumberAnimation {
+            target: win
+            property: "compactContentOpacity"
+            to: 0
+            duration: Math.round(compactClose.total * 0.25)
+        }
+
+        NumberAnimation {
+            target: win
+            property: "compactMorph"
+            to: 0
+            duration: Math.round(compactClose.total * 0.68)
+            easing.type: Easing.InBack
+            easing.overshoot: 1.15
+        }
+
+        SequentialAnimation {
+            PauseAnimation { duration: Math.round(compactClose.total * 0.58) }
+
+            NumberAnimation {
+                target: win
+                property: "compactShrink"
+                to: 1
+                duration: Math.round(compactClose.total * 0.42)
+                easing.type: Easing.InOutQuad
+            }
+        }
+
+        SequentialAnimation {
+            PauseAnimation { duration: Math.round(compactClose.total * 0.75) }
+
+            NumberAnimation {
+                target: stage
+                property: "opacity"
+                to: 0
+                duration: Math.round(compactClose.total * 0.25)
+            }
+        }
+
+        onFinished: win.hideNow()
+    }
+
     function resetCompactGeometry() {
         compactUserX = -1;
         compactUserY = -1;
@@ -334,7 +422,9 @@ Window {
     readonly property bool releasable: !visible && !picking
 
     // --- Fenêtre : un calque plein écran, au-dessus de tout -------------------
-    flags: Qt.FramelessWindowHint
+    // Pendant la fermeture, les clics traversent la fenêtre.
+    flags: hiding ? Qt.FramelessWindowHint | Qt.WindowTransparentForInput
+        : Qt.FramelessWindowHint
     color: "transparent"
     visible: false
     title: "Spotlight"
@@ -348,8 +438,9 @@ Window {
         | LayerShell.Window.AnchorRight
     LayerShell.Window.exclusionZone: -1
     LayerShell.Window.layer: LayerShell.Window.LayerOverlay
-    LayerShell.Window.keyboardInteractivity:
-        LayerShell.Window.KeyboardInteractivityExclusive
+    LayerShell.Window.keyboardInteractivity: win.hiding
+        ? LayerShell.Window.KeyboardInteractivityNone
+        : LayerShell.Window.KeyboardInteractivityExclusive
     LayerShell.Window.activateOnShow: true
     LayerShell.Window.wantsToBeOnActiveScreen: true
 
@@ -361,11 +452,23 @@ Window {
     function openSpotlight(initialText) {
         // Goutte d'eau : seulement quand la fenêtre apparaît. Pas sur le chemin
         // processeur, trop lent pour redessiner le verre à chaque image.
-        var opening = !visible;
+        // Rouvert pendant sa fermeture : c'est une nouvelle ouverture.
+        var reopening = hiding;
+        if (reopening) {
+            dropClose.stop();
+            compactClose.stop();
+            hiding = false;
+        }
+        var opening = !visible || reopening;
         if (opening) {
-            var animate = !barBackdrop.gpuBroken && !panelGlass.gpuBroken;
+            var animate = openAnimationEnabled
+                && !barBackdrop.gpuBroken && !panelGlass.gpuBroken;
             dropProgress = animate ? 0 : 1;
             dropPending = animate;
+        }
+        compactShrink = 0;
+        if (reopening) {
+            showStage();
         }
         glassTheme = glassBlur.theme();
         moreMenu.close();
@@ -409,11 +512,54 @@ Window {
         Qt.callLater(refreshBarColors);
     }
 
-    function closeSpotlight() {
+    // « immediately » : sans animation, quand une autre fenêtre prend aussitôt la
+    // place (capture d'écran, Siri IA, réglages).
+    function closeSpotlight(immediately) {
         moreMenu.close();
         contextMenu.close();
         expandAnimation.stop();
+        // Pas d'animation non plus sur le chemin processeur (comme à l'ouverture),
+        // ni si la fenêtre n'a pas encore affiché sa première image.
+        if (immediately === true || !visible || !closeAnimationEnabled || dropPending
+                || barBackdrop.gpuBroken || panelGlass.gpuBroken) {
+            hideNow();
+            return;
+        }
+        if (hiding) {
+            return;
+        }
+        hiding = true;
+        fadeIn.stop();
+        dropAnimation.stop();
+        compactIntro.stop();
+        var speed = Math.max(0.25, openAnimationSpeed);
+        if (aiView) {
+            compactClose.total = Math.round(420 / speed);
+            compactClose.restart();
+        } else {
+            // Fermé pendant l'ouverture : on repart de là où en est la goutte.
+            dropClose.total = Math.round(380 * Math.max(0.4, dropProgress) / speed);
+            dropClose.restart();
+        }
+    }
+
+    function hideNow() {
+        dropClose.stop();
+        compactClose.stop();
+        // Cacher d'abord : le clavier et la souris ne doivent pas revenir à une
+        // fenêtre encore affichée.
         visible = false;
+        hiding = false;
+    }
+
+    function showStage() {
+        if (openAnimationEnabled) {
+            stage.opacity = 0;
+            fadeIn.restart();
+        } else {
+            fadeIn.stop();
+            stage.opacity = 1;
+        }
     }
 
     // Ouvre la fenêtre de conversation avec une image déjà jointe : la zone
@@ -435,7 +581,7 @@ Window {
     // panneau grossit en s'estompant, puis le Spotlight se ferme et la fenêtre
     // de Siri IA apparaît en grossissant à son tour (voir SiriWindow).
     function expandToAssistant() {
-        if (!assistantEnabled || expandAnimation.running) {
+        if (!assistantEnabled || expandAnimation.running || hiding) {
             return;
         }
         moreMenu.close();
@@ -444,7 +590,7 @@ Window {
     }
 
     function toggleSpotlight() {
-        if (visible) {
+        if (visible && !hiding) {
             closeSpotlight();
         } else {
             openSpotlight("");
@@ -474,8 +620,7 @@ Window {
 
     onVisibleChanged: {
         if (visible) {
-            stage.opacity = 0;
-            fadeIn.restart();
+            showStage();
         } else {
             stopDrop();
             glassBlur.clear(win);
@@ -505,7 +650,7 @@ Window {
         }
 
         onFinished: {
-            win.closeSpotlight();
+            win.closeSpotlight(true);
             win.assistantRequested(false);
         }
     }
@@ -602,7 +747,7 @@ Window {
         }
 
         function onShowRequested() {
-            if (!win.visible) {
+            if (!win.visible || win.hiding) {
                 win.openSpotlight("");
             }
         }
@@ -1413,20 +1558,20 @@ Window {
             }
             focusField();
         } else if (id === "screenshot") {
-            closeSpotlight();
+            closeSpotlight(true);
             screenshotRequested();
         } else if (id === "newchat") {
-            closeSpotlight();
+            closeSpotlight(true);
             assistantRequested(true);
         } else if (id === "openchat") {
             if (aiView) {
                 expandToAssistant();
             } else {
-                closeSpotlight();
+                closeSpotlight(true);
                 assistantRequested(false);
             }
         } else if (id === "settings") {
-            closeSpotlight();
+            closeSpotlight(true);
             settingsRequested();
         }
     }
@@ -2934,14 +3079,19 @@ Window {
             // Pendant la transformation, la fenêtre part de la barre (même
             // taille, centrée au même endroit) et rejoint sa taille finale.
             readonly property real morph: win.compactMorph
-            readonly property real radius: win.barHeight / 2
-                + (win.compactRadius - win.barHeight / 2)
-                * Math.max(0, Math.min(1, morph))
-            width: win.barWidth + (finalWidth - win.barWidth) * morph
-            height: win.barHeight + (finalHeight - win.barHeight) * morph
+            readonly property real morphHeight:
+                win.barHeight + (finalHeight - win.barHeight) * morph
+            readonly property real morphWidth:
+                win.barWidth + (finalWidth - win.barWidth) * morph
+            readonly property real radius: Math.min(width / 2, height / 2,
+                win.barHeight / 2 + (win.compactRadius - win.barHeight / 2)
+                * Math.max(0, Math.min(1, morph)))
+            // À la fermeture, la forme de la barre se resserre en goutte de 30 px.
+            width: morphWidth + (30 - morphWidth) * win.compactShrink
+            height: morphHeight + (30 - morphHeight) * win.compactShrink
             visible: win.aiView
             x: finalX + (finalWidth - width) / 2
-            y: finalY
+            y: finalY + (morphHeight - height) / 2
 
             // Le contenu (verre, conversation, zone de saisie) n'est créé
             // qu'à la première question : ouvrir le Spotlight coûte moins.
@@ -3386,7 +3536,10 @@ Window {
                         compact: true
                         userColor: Qt.rgba(1, 1, 1, 0.16)
                         emptyText: i18n("How can I help?")
-                        messages: win.chat ? win.chat.currentMessages : []
+                        // Fermeture : une fois effacés, les messages sont retirés pour que
+                        // leur texte ne soit pas remis en page pendant que la fenêtre rétrécit.
+                        messages: win.chat && !(win.compactContentOpacity === 0
+                            && (win.hiding || !win.visible)) ? win.chat.currentMessages : []
                         busy: win.chat ? win.chat.currentBusy : false
                         providerNames: win.chat
                             ? [win.chat.providerName(0), win.chat.providerName(1), win.chat.providerName(2),

@@ -164,6 +164,8 @@ KCM.SimpleKCM {
     property alias cfg_spotlightMenuSpec: spotlightMenuSpecSlider.value
     property alias cfg_spotlightMenuSpeed: spotlightMenuSpeedSlider.value
     property alias cfg_spotlightOpenSpeed: spotlightOpenSpeedSlider.value
+    property alias cfg_spotlightOpenAnimation: spotlightOpenAnimationCheck.checked
+    property alias cfg_spotlightCloseAnimation: spotlightCloseAnimationCheck.checked
     property alias cfg_menuCornerRadius: menuCornerRadiusSlider.value
     property alias cfg_menuItemRadiusSame: menuItemRadiusSameCheck.checked
     property alias cfg_menuItemCornerRadius: menuItemCornerRadiusSlider.value
@@ -272,6 +274,8 @@ KCM.SimpleKCM {
     property real cfg_spotlightMenuSpecDefault: 0.7
     property real cfg_spotlightMenuSpeedDefault: 1.0
     property real cfg_spotlightOpenSpeedDefault: 1.0
+    property bool cfg_spotlightOpenAnimationDefault: true
+    property bool cfg_spotlightCloseAnimationDefault: true
     property int cfg_menuCornerRadiusDefault: 14
     property bool cfg_menuItemRadiusSameDefault: false
     property int cfg_menuItemCornerRadiusDefault: 10
@@ -347,7 +351,7 @@ KCM.SimpleKCM {
         "spotlightBorderStrength", "spotlightBorderWidth",
         "spotlightMenuBlur", "spotlightMenuThickness", "spotlightMenuRefraction",
         "spotlightMenuIor", "spotlightMenuChroma", "spotlightMenuSpec", "spotlightMenuSpeed",
-        "spotlightOpenSpeed"
+        "spotlightOpenSpeed", "spotlightOpenAnimation", "spotlightCloseAnimation"
     ]
     readonly property var styleBooleanKeys: [
         "useThemeBackground", "hideOnMaximized", "windowsAvoidDock", "showFolderView",
@@ -360,7 +364,7 @@ KCM.SimpleKCM {
         "liveBackdrop",
         // Case « Liquid Glass » du Dock, verre temps réel et lanceur du Spotlight.
         "glassManage", "spotlightLiveBackdrop", "spotlightReplaceLauncher",
-        "menuItemRadiusSame"
+        "menuItemRadiusSame", "spotlightOpenAnimation", "spotlightCloseAnimation"
     ]
     // Images choisies (chemins) : copiées avec le style.
     readonly property var styleStringKeys: [
@@ -2199,8 +2203,23 @@ KCM.SimpleKCM {
                     text: i18n("Show the windows behind the Spotlight through the glass and the border")
                 }
 
+                QQC2.CheckBox {
+                    id: spotlightOpenAnimationCheck
+
+                    Kirigami.FormData.label: i18n("Animations:")
+                    text: i18n("Animate the Spotlight when it opens (water drop)")
+                }
+
+                QQC2.CheckBox {
+                    id: spotlightCloseAnimationCheck
+
+                    text: i18n("Animate the Spotlight when it closes (shrinking drop)")
+                }
+
                 RowLayout {
-                    Kirigami.FormData.label: i18n("Opening animation speed:")
+                    Kirigami.FormData.label: i18n("Animation speed:")
+                    enabled: spotlightOpenAnimationCheck.checked
+                        || spotlightCloseAnimationCheck.checked
 
                     QQC2.Slider {
                         id: spotlightOpenSpeedSlider

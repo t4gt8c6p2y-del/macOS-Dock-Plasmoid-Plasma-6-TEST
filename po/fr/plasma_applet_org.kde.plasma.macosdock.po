@@ -1731,5 +1731,32 @@ msgstr "Autoriser la création de dossiers en déposant une icône sur une autre
 msgid "When turned off, dragging an icon onto another only moves it: no folder is created and nothing is added to a folder. Existing folders stay as they are."
 msgstr "Désactivé, glisser une icône sur une autre ne fait que la déplacer : aucun dossier n’est créé et rien n’est ajouté à un dossier. Les dossiers existants restent tels quels."
 
-msgid "Opening animation speed:"
-msgstr "Vitesse de l'animation d'ouverture :"
+msgid "Animations:"
+msgstr "Animations :"
+
+msgid "Animate the Spotlight when it opens (water drop)"
+msgstr "Animer l’ouverture du Spotlight (goutte d’eau)"
+
+msgid "Animate the Spotlight when it closes (shrinking drop)"
+msgstr "Animer la fermeture du Spotlight (goutte qui rétrécit)"
+
+msgid "Animation speed:"
+msgstr "Vitesse de l’animation :"
+
+msgid "(branch)"
+msgstr "(branche)"
+
+msgid "Edit"
+msgstr "Modifier"
+
+msgid "Regenerate"
+msgstr "Régénérer"
+
+msgid "Continue in a new branch"
+msgstr "Continuer dans une branche"
+
+msgid "Editing your message"
+msgstr "Modification de votre message"
+
+msgid "Cancel"
+msgstr "Annuler"

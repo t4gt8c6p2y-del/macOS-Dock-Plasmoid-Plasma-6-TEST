@@ -221,7 +221,8 @@ Window {
     function saveState() {
         var keepSize = sized && !wasMaximized;
         return { "width": keepSize ? width : 0, "height": keepSize ? height : 0,
-            "maximized": wasMaximized, "draft": input.text };
+            "maximized": wasMaximized,
+            "draft": editingIndex >= 0 ? draftBeforeEdit : input.text };
     }
 
     function restoreState(state) {
@@ -536,15 +537,87 @@ Window {
 
     function send() {
         var text = input.text.trim();
+        if (!chat || chat.busy) {
+            return;
+        }
+        if (editingIndex >= 0) {
+            sendEdit(text);
+            return;
+        }
         // Une image (ou un fichier) ajoutée depuis le dernier envoi suffit :
         // le message peut n'avoir aucun texte.
-        if (!chat || chat.busy || !chat.canSend(text)) {
+        if (!chat.canSend(text)) {
             return;
         }
         input.text = "";
-        chat.ask(text, chat.activeProvider, {
-            "forceSearch": chat.forceSearch && chat.activeProvider === 0
-        });
+        chat.ask(text, chat.activeProvider, searchOptions());
+    }
+
+    function searchOptions() {
+        return { "forceSearch": chat.forceSearch && chat.activeProvider === 0 };
+    }
+
+    // --- Modifier, régénérer, branche --------------------------------------------
+    // Question en cours de modification dans la zone de saisie : sa position dans
+    // la conversation, ou -1. Le brouillon d'avant est remis ensuite.
+    property int editingIndex: -1
+    property string draftBeforeEdit: ""
+
+    function startEdit(index, text) {
+        if (editingIndex < 0) {
+            draftBeforeEdit = input.text;
+        }
+        editingIndex = index;
+        input.text = text;
+        focusInput();
+        input.cursorPosition = input.text.length;
+    }
+
+    function cancelEdit() {
+        if (editingIndex < 0) {
+            return;
+        }
+        editingIndex = -1;
+        input.text = draftBeforeEdit;
+        draftBeforeEdit = "";
+    }
+
+    function sendEdit(text) {
+        var index = editingIndex;
+        // Retiré avant l'envoi : la modification peut ouvrir une branche, et un
+        // changement de conversation annule la modification en cours.
+        editingIndex = -1;
+        transcript.stickToEnd = true;
+        if (chat.editMessage(index, text, searchOptions())) {
+            input.text = draftBeforeEdit;
+            draftBeforeEdit = "";
+        } else {
+            editingIndex = index;
+        }
+    }
+
+    function regenerate(index) {
+        if (!chat || chat.busy) {
+            return;
+        }
+        cancelEdit();
+        transcript.stickToEnd = true;
+        chat.regenerate(index, searchOptions());
+        focusInput();
+    }
+
+    function branchFrom(index) {
+        if (chat && chat.branchFrom(index)) {
+            focusInput();
+        }
+    }
+
+    Connections {
+        target: win.chat
+
+        function onCurrentIdChanged() {
+            win.cancelEdit();
+        }
     }
 
     function dateLabel(milliseconds) {
@@ -1588,6 +1661,18 @@ Window {
                         win.backend.setClipboardText(text);
                     }
                 }
+                messageActions: true
+                canRewrite: !!win.chat && !win.chat.busy
+                conversationKey: win.chat ? win.chat.currentId : ""
+                onEditRequested: function (index, text) {
+                    win.startEdit(index, text);
+                }
+                onRegenerateRequested: function (index) {
+                    win.regenerate(index);
+                }
+                onBranchRequested: function (index) {
+                    win.branchFrom(index);
+                }
                 onImageClicked: function (path) {
                     imageViewer.show(path);
                 }
@@ -1632,7 +1717,7 @@ Window {
                 id: attachStrip
 
                 readonly property bool shown: (!!win.chat && win.chat.attachments.length > 0)
-                    || win.attachNotice.length > 0
+                    || win.attachNotice.length > 0 || win.editingIndex >= 0
 
                 anchors.left: parent.left
                 anchors.right: parent.right
@@ -1643,6 +1728,36 @@ Window {
                 height: shown ? implicitHeight : 0
                 visible: shown
                 spacing: 6
+
+                // Rappel pendant la modification d'un message.
+                Row {
+                    visible: win.editingIndex >= 0
+                    height: 26
+                    spacing: 10
+
+                    Text {
+                        height: parent.height
+                        verticalAlignment: Text.AlignVCenter
+                        text: i18n("Editing your message")
+                        font.pixelSize: 12
+                        font.weight: Font.DemiBold
+                        color: win.ink
+                    }
+
+                    Text {
+                        height: parent.height
+                        verticalAlignment: Text.AlignVCenter
+                        text: i18n("Cancel")
+                        font.pixelSize: 12
+                        color: win.accent
+
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: win.cancelEdit()
+                        }
+                    }
+                }
 
                 Repeater {
                     model: win.chat ? win.chat.attachments : []
@@ -1807,6 +1922,8 @@ Window {
                         } else if (event.key === Qt.Key_Escape) {
                             if (menu.opened) {
                                 menu.close();
+                            } else if (win.editingIndex >= 0) {
+                                win.cancelEdit();
                             } else {
                                 win.closeSiri();
                             }

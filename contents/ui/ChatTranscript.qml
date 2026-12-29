@@ -35,7 +35,18 @@ ListView {
     // Texte affiché quand la conversation est vide.
     property string emptyText: ""
 
+    // Actions sur les messages (application Siri IA) : copier, modifier et
+    // régénérer sous les questions ; continuer dans une branche sous les réponses.
+    property bool messageActions: false
+    // Faux pendant qu'une réponse est attendue : modifier et régénérer sont masqués.
+    property bool canRewrite: true
+    // Change avec la conversation (deux branches commencent par les mêmes messages).
+    property string conversationKey: ""
+
     signal copyRequested(string text)
+    signal editRequested(int index, string text)
+    signal regenerateRequested(int index)
+    signal branchRequested(int index)
     // Clic sur une image envoyée : la fenêtre l'affiche en grand (ImageViewer).
     signal imageClicked(string path)
 
@@ -71,11 +82,11 @@ ListView {
             parts.push(partSignature(list[i]));
             chars += String(list[i].text).length;
         }
-        var signature = parts.join("|");
+        var signature = conversationKey + "#" + parts.join("|");
         if (signature === shownSignature) {
             return;
         }
-        var first = list.length > 0 ? String(list[0].time) : "";
+        var first = conversationKey + ":" + (list.length > 0 ? String(list[0].time) : "");
         var otherConversation = list.length === 0 || store.count === 0 || first !== shownFirstTime;
         var wasAtEnd = otherConversation || stickToEnd || atYEnd || contentHeight <= height + 4;
         var savedY = contentY;
@@ -124,7 +135,10 @@ ListView {
         }
     }
 
-    onMessagesChanged: syncMessages()
+    // Différé : quand on change de conversation, la liste et sa clé sont alors
+    // toutes les deux à jour.
+    onMessagesChanged: Qt.callLater(view.syncMessages)
+    onConversationKeyChanged: Qt.callLater(view.syncMessages)
     Component.onCompleted: syncMessages()
 
     model: store
@@ -201,6 +215,7 @@ ListView {
         id: row
 
         required property string json
+        required property int index
         // Le message, relu de son texte JSON (le modèle est un ListModel : une
         // nouvelle question n'ajoute qu'une ligne, les autres bulles ne sont pas
         // reconstruites).
@@ -237,6 +252,16 @@ ListView {
 
         width: view.width - view.leftMargin - view.rightMargin
         height: isUser ? userColumn.height : assistantColumn.height
+
+        function runAction(action) {
+            if (action === "copy") {
+                view.copyRequested(row.msg.text);
+            } else if (action === "edit") {
+                view.editRequested(row.index, row.msg.text);
+            } else {
+                view.regenerateRequested(row.index);
+            }
+        }
 
         // Écriture progressive d'une réponse qui vient d'arriver : nombre de
         // caractères déjà affichés (-1 : texte complet, pas d'animation).
@@ -428,6 +453,43 @@ ListView {
                 font.pixelSize: 12
                 color: view.inkSoft
             }
+
+            // Copier, modifier, régénérer. Rien n'est créé là où les actions sont
+            // coupées (Spotlight).
+            Loader {
+                active: view.messageActions && row.isUser
+                visible: active
+                anchors.right: parent.right
+
+                sourceComponent: Row {
+                    spacing: 10
+
+                    Repeater {
+                        model: (row.hasText ? ["copy"] : []).concat(
+                            view.canRewrite ? ["edit", "regenerate"] : [])
+
+                        delegate: Text {
+                            id: actionLink
+
+                            required property string modelData
+
+                            text: modelData === "copy" ? i18n("Copy")
+                                : (modelData === "edit" ? i18n("Edit") : i18n("Regenerate"))
+                            font.pixelSize: 12
+                            color: actionArea.containsMouse ? view.inkStrong : view.inkSoft
+
+                            MouseArea {
+                                id: actionArea
+
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: row.runAction(actionLink.modelData)
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         Column {
@@ -570,6 +632,22 @@ ListView {
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
                         onClicked: view.copyRequested(row.msg.text)
+                    }
+                }
+
+                Text {
+                    visible: view.messageActions
+                    text: i18n("Continue in a new branch")
+                    font.pixelSize: 12
+                    color: branchArea.containsMouse ? view.inkStrong : view.inkSoft
+
+                    MouseArea {
+                        id: branchArea
+
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: view.branchRequested(row.index)
                     }
                 }
             }
