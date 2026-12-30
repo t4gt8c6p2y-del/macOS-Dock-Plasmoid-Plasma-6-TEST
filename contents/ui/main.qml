@@ -601,10 +601,17 @@ PlasmoidItem {
         && !fullscreenWindowPresent
         && (!autoHideRequired || revealedForMaximized
             || baseHovered || overlayHovered || openMenuCount > 0
-            || openPreviewCount > 0)
+            || openPreviewCount > 0 || restoreDockTimer.running)
     property real dockRevealProgress: dockRequestedVisible ? 1.0 : 0.0
     readonly property bool dockWindowVisible: dockAvailable
         && (dockRequestedVisible || dockRevealProgress > 0.001)
+    // Marge réelle entre la fenêtre du Dock et le bord de l'écran : la marge
+    // réglée quand le Dock est affiché. Quand il descend, la fenêtre va
+    // d'abord toucher le bord, puis son contenu y glisse : le Dock disparaît
+    // ainsi au ras de l'écran, et non quelques pixels au-dessus.
+    readonly property int dockEdgeMargin: Math.max(0, Math.ceil(panelEdgeMargin
+        - ((isVertical ? baseWindowWidth : baseWindowHeight) + panelEdgeMargin)
+            * (1.0 - dockRevealProgress)))
     // Nombre d'icônes dont l'application est en cours de démarrage (rebond).
     property int startupBounceCount: 0
     // Vrai pendant que les icônes reviennent à leur taille de repos après que
@@ -657,12 +664,37 @@ PlasmoidItem {
         if (!singleSurface) {
             return;
         }
-        windowActions.setInputRegion(overlayWindow, inputRect);
+        windowActions.setInputRegion(overlayWindow, inputRectOutsideEdgeGap());
         // Zone hors de la fenêtre : la fenêtre de base ne prend jamais la souris.
         windowActions.setInputRegion(baseWindow, Qt.rect(-2, -2, 1, 1));
     }
 
+    // Pendant que la fenêtre du Dock s'approche du bord, elle ne prend pas la
+    // souris dans la bande qui la séparait du bord au repos : cette bande reste
+    // à la fenêtre de bord, sinon le Dock pourrait clignoter.
+    function inputRectOutsideEdgeGap() {
+        var rect = inputRect;
+        var gap = panelEdgeMargin - dockEdgeMargin;
+        if (gap <= 0) {
+            return rect;
+        }
+        var width = Math.max(1, rect.width - (isVertical ? gap : 0));
+        var height = Math.max(1, rect.height - (isVertical ? 0 : gap));
+        return Qt.rect(
+            rect.x + (dockLocation === PlasmaCore.Types.LeftEdge ? gap : 0),
+            rect.y + (dockLocation === PlasmaCore.Types.TopEdge ? gap : 0),
+            width, height);
+    }
+
     onInputRectChanged: applyInputRegions()
+
+    onDockEdgeMarginChanged: {
+        applyInputRegions();
+        // La marge d'une surface layer-shell ne s'applique qu'avec l'image
+        // suivante : en demander une, même si le contenu n'a pas bougé.
+        overlayWindow.update();
+        baseWindow.update();
+    }
 
     // Le Dock ne réagit au pointeur que lorsque celui-ci est réellement dessus
     // (et sur les grandes icônes une fois le survol commencé), même si la
@@ -1438,24 +1470,30 @@ PlasmoidItem {
         trashItemCount = trashModel.rowCount();
     }
 
+    // Glissement du contenu dans la fenêtre : la distance totale à parcourir
+    // (taille du Dock + marge) moins ce que la fenêtre a déjà fait en se
+    // rapprochant du bord (voir dockEdgeMargin).
+    function dockSlideDistance(length) {
+        var travel = (length + panelEdgeMargin) * (1.0 - dockRevealProgress);
+        return Math.max(0, travel - (panelEdgeMargin - dockEdgeMargin));
+    }
+
     function dockSlideX(windowWidth) {
-        var hiddenFraction = 1.0 - dockRevealProgress;
         if (dockLocation === PlasmaCore.Types.LeftEdge) {
-            return -windowWidth * hiddenFraction;
+            return -dockSlideDistance(windowWidth);
         }
         if (dockLocation === PlasmaCore.Types.RightEdge) {
-            return windowWidth * hiddenFraction;
+            return dockSlideDistance(windowWidth);
         }
         return 0;
     }
 
     function dockSlideY(windowHeight) {
-        var hiddenFraction = 1.0 - dockRevealProgress;
         if (dockLocation === PlasmaCore.Types.TopEdge) {
-            return -windowHeight * hiddenFraction;
+            return -dockSlideDistance(windowHeight);
         }
         if (dockLocation === PlasmaCore.Types.BottomEdge) {
-            return windowHeight * hiddenFraction;
+            return dockSlideDistance(windowHeight);
         }
         return 0;
     }
@@ -1778,20 +1816,51 @@ PlasmoidItem {
             collectWindowTitles());
     }
 
+    // Date de la dernière restauration pour laquelle le Dock a attendu.
+    property real restoreHeldAt: 0
+
+    // Pendant ce temps, un Dock affiché ne redescend pas (voir
+    // dockRequestedVisible).
+    Timer {
+        id: restoreDockTimer
+
+        repeat: false
+    }
+
     function updateScreenWindowState() {
         windowStateUpdatePending = false;
+        if (hideOnMaximized) {
+            noteMinimizeStates();
+        }
         var maximizedPresent = false;
         var fullscreenPresent = false;
+        var restoredAt = 0;
         for (var row = 0; row < screenWindowsModel.count; ++row) {
             var index = screenWindowsModel.makeModelIndex(row);
-            maximizedPresent = maximizedPresent || Boolean(
-                screenWindowsModel.data(index,
-                    TaskManager.AbstractTasksModel.IsMaximized));
+            var maximized = Boolean(screenWindowsModel.data(index,
+                TaskManager.AbstractTasksModel.IsMaximized));
+            maximizedPresent = maximizedPresent || maximized;
             fullscreenPresent = fullscreenPresent || Boolean(
                 screenWindowsModel.data(index,
                     TaskManager.AbstractTasksModel.IsFullScreen));
-            if (maximizedPresent && fullscreenPresent) {
-                break;
+            if (maximized && hideOnMaximized) {
+                var ids = screenWindowsModel.data(index,
+                    TaskManager.AbstractTasksModel.WinIdList);
+                if (ids && ids.length > 0
+                        && windowJustRestored(String(ids[0]))) {
+                    restoredAt = Math.max(restoredAt,
+                        restoredWindowAt[String(ids[0])]);
+                }
+            }
+        }
+        // Fenêtre maximisée restaurée : le Dock ne descend qu'une fois
+        // l'animation de KWin (lampe magique) terminée. À faire avant de
+        // publier l'état « maximisée », qui le ferait descendre aussitôt.
+        if (restoredAt > restoreHeldAt) {
+            restoreHeldAt = restoredAt;
+            if (dockRequestedVisible) {
+                restoreDockTimer.interval = restoreDuration;
+                restoreDockTimer.restart();
             }
         }
         if (desktopSwitching && (maximizedPresent !== maximizedWindowPresent
@@ -1830,9 +1899,23 @@ PlasmoidItem {
     // gauche et à droite) la fenêtre déjà en place pendant que l'animation
     // n'a pas fini : un « rafraîchissement » visible. On les ajoute donc au
     // verre une fois l'animation terminée.
-    readonly property int restoreHoldMs: 450
+    // Durée de cette animation plus une petite marge (voir
+    // restoreAnimationDuration), relue à chaque restauration.
+    property int restoreDuration: 400
+    readonly property int restoreHoldMs: Math.max(450, restoreDuration)
     property var minimizedWindowIds: ({})
     property var restoredWindowAt: ({})
+
+    // Lampe magique : 250 ms par défaut, réglable dans les effets du bureau,
+    // et suit la « Vitesse des animations » de Plasma.
+    function restoreAnimationDuration() {
+        var factor = Kirigami.Units.longDuration / 200;
+        var custom = typeof windowActions.magicLampDuration === "function"
+            ? windowActions.magicLampDuration() : 0;
+        var duration = custom > 0
+            ? custom * Math.max(1, factor) : 250 * factor;
+        return Math.round(duration) + 150;
+    }
 
     function noteMinimizeStates() {
         var now = Date.now();
@@ -1861,6 +1944,7 @@ PlasmoidItem {
             }
         }
         if (restored) {
+            restoreDuration = restoreAnimationDuration();
             restoreHoldTimer.restart();
         }
     }
@@ -3453,6 +3537,10 @@ PlasmoidItem {
         screenGeometry: screenWindowsModel.screenGeometry
         filterMinimized: false
         filterHidden: true
+
+        // Le nombre ne change pas à la restauration : ceci note seulement
+        // les fenêtres déjà réduites au démarrage.
+        onCountChanged: Qt.callLater(root.noteMinimizeStates)
     }
 
     Connections {
@@ -4794,10 +4882,10 @@ PlasmoidItem {
             }
             return LayerShell.Window.AnchorBottom;
         }
-        LayerShell.Window.margins.left: root.panelEdgeMargin
-        LayerShell.Window.margins.top: root.panelEdgeMargin
-        LayerShell.Window.margins.right: root.panelEdgeMargin
-        LayerShell.Window.margins.bottom: root.panelEdgeMargin
+        LayerShell.Window.margins.left: root.dockEdgeMargin
+        LayerShell.Window.margins.top: root.dockEdgeMargin
+        LayerShell.Window.margins.right: root.dockEdgeMargin
+        LayerShell.Window.margins.bottom: root.dockEdgeMargin
         LayerShell.Window.exclusionZone: -1
         // A Dock belongs above regular windows, but below true fullscreen
         // surfaces. LayerOverlay is reserved for OSD-style UI and otherwise
@@ -5673,10 +5761,10 @@ PlasmoidItem {
             }
             return LayerShell.Window.AnchorBottom;
         }
-        LayerShell.Window.margins.left: root.panelEdgeMargin
-        LayerShell.Window.margins.top: root.panelEdgeMargin
-        LayerShell.Window.margins.right: root.panelEdgeMargin
-        LayerShell.Window.margins.bottom: root.panelEdgeMargin
+        LayerShell.Window.margins.left: root.dockEdgeMargin
+        LayerShell.Window.margins.top: root.dockEdgeMargin
+        LayerShell.Window.margins.right: root.dockEdgeMargin
+        LayerShell.Window.margins.bottom: root.dockEdgeMargin
         LayerShell.Window.exclusionZone: -1
         LayerShell.Window.layer: LayerShell.Window.LayerTop
         LayerShell.Window.keyboardInteractivity:

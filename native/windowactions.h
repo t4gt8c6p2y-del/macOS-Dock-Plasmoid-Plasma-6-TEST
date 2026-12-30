@@ -64,6 +64,10 @@ public:
     // est cachée ; tout est recréé à l'affichage suivant.
     Q_INVOKABLE void releaseGraphicsWhenHidden(QObject *window) const;
 
+    // Durée réglée pour l'effet « Lampe magique » de KWin (kwinrc), en ms ;
+    // 0 : durée par défaut de l'effet.
+    Q_INVOKABLE int magicLampDuration() const;
+
 Q_SIGNALS:
     void interactiveForceQuitAvailableChanged();
     void virtualDesktopCreationFinished(bool succeeded);
