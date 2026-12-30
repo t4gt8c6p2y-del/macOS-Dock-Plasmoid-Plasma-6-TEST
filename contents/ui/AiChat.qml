@@ -931,8 +931,62 @@ Item {
         return base.slice(-suffix.length) === suffix ? base : base + suffix;
     }
 
-    // Nouvelle conversation faite des « count » premiers messages de « source ».
-    // Elle devient la conversation en cours ; « source » n'est pas modifiée.
+    // Modifier ou régénérer ne détruit rien : la question et toute la suite
+    // forment une « version ». La question affichée porte la liste des versions
+    // (« versions », où la sienne vaut null) et son numéro (« version »).
+
+    // Retire de la conversation la question « index » et ce qui la suit, les
+    // range parmi les versions et renvoie cette liste.
+    function stashVersion(conversation, index) {
+        var message = conversation.messages[index];
+        var known = Array.isArray(message.versions);
+        var versions = known ? message.versions : [null];
+        var current = known ? message.version : 0;
+        delete message.versions;
+        delete message.version;
+        versions[current] = conversation.messages.slice(index);
+        conversation.messages.length = index;
+        return versions;
+    }
+
+    // Met « question » à la place de la question « index », comme nouvelle
+    // version ; l'ancienne et sa suite restent consultables.
+    function addVersion(conversation, index, question) {
+        var versions = stashVersion(conversation, index);
+        versions.push(null);
+        question.versions = versions;
+        question.version = versions.length - 1;
+        conversation.messages.push(question);
+    }
+
+    // Affiche une autre version de la question « index », avec sa suite.
+    function switchVersion(index, target) {
+        var conversation = conversationById(currentId);
+        var message = messageAt(conversation, index);
+        if (!message || !Array.isArray(message.versions)
+                || !Array.isArray(message.versions[target])
+                || (busy && busyConversationId === conversation.id)) {
+            return false;
+        }
+        var retitle = index === 0 && conversation.title === shorten(message.text);
+        var versions = stashVersion(conversation, index);
+        var tail = versions[target];
+        versions[target] = null;
+        tail[0].versions = versions;
+        tail[0].version = target;
+        for (var i = 0; i < tail.length; ++i) {
+            conversation.messages.push(tail[i]);
+        }
+        if (retitle && tail[0].text.length > 0) {
+            conversation.title = shorten(tail[0].text);
+        }
+        touch();
+        return true;
+    }
+
+    // Nouvelle conversation faite des « count » premiers messages de « source »
+    // (sans leurs autres versions). Elle devient la conversation en cours ;
+    // « source » n'est pas modifiée.
     function copyConversation(source, count) {
         var conversation = {
             "id": newId(),
@@ -941,7 +995,10 @@ Item {
             "updated": Date.now(),
             "pinned": false,
             "attachments": JSON.parse(JSON.stringify(source.attachments || [])),
-            "messages": JSON.parse(JSON.stringify(source.messages.slice(0, count)))
+            "messages": JSON.parse(JSON.stringify(source.messages.slice(0, count),
+                function (key, value) {
+                    return key === "versions" || key === "version" ? undefined : value;
+                }))
         };
         conversations = [conversation].concat(conversations);
         currentId = conversation.id;
@@ -958,45 +1015,43 @@ Item {
         return true;
     }
 
-    // Prépare la reprise à la question « index » : ce qui la suit est retiré.
-    // S'il y a d'autres questions après elle, rien n'est perdu : la conversation
-    // d'origine reste telle quelle et la suite va dans une branche.
-    function rewindTo(index) {
-        var source = conversationById(currentId);
-        var message = messageAt(source, index);
-        if (busy || !message || message.role !== "user") {
-            return null;
-        }
-        var hasLater = source.messages.slice(index + 1).some(function (later) {
-            return later.role === "user";
-        });
-        if (hasLater) {
-            return copyConversation(source, index + 1);
-        }
-        source.messages.length = index + 1;
-        return source;
-    }
-
     // Nouvelle réponse à une question, avec l'IA choisie en ce moment.
     function regenerate(index, options) {
-        var conversation = rewindTo(index);
-        if (!conversation) {
+        var conversation = conversationById(currentId);
+        var message = messageAt(conversation, index);
+        if (busy || !message || message.role !== "user") {
             return false;
         }
-        conversation.messages[index].provider = activeProvider;
+        // Après une simple erreur (ou sans réponse), on réessaie sur place ;
+        // sinon la réponse actuelle est gardée comme version précédente.
+        var worthKeeping = conversation.messages.slice(index + 1).some(function (later) {
+            return later.role === "user" || !later.error;
+        });
+        if (worthKeeping) {
+            var again = Object.assign({}, message, {
+                "time": Date.now(),
+                "provider": activeProvider
+            });
+            delete again.versions;
+            delete again.version;
+            addVersion(conversation, index, again);
+        } else {
+            conversation.messages.length = index + 1;
+            message.provider = activeProvider;
+        }
         conversation.updated = Date.now();
         touch();
         requestAnswer(conversation, activeProvider, Boolean(options && options.forceSearch));
         return true;
     }
 
-    // Remplace le texte d'une question et redemande la réponse. Les images déjà
-    // envoyées avec elle sont gardées ; les pièces jointes ajoutées depuis partent
-    // avec le nouveau texte.
+    // Nouvelle version d'une question (son texte a été modifié) et nouvelle
+    // réponse. Les images déjà envoyées avec elle sont gardées ; les pièces
+    // jointes ajoutées depuis partent avec le nouveau texte.
     function editMessage(index, text, options) {
         var question = String(text).trim();
-        var source = conversationById(currentId);
-        var previous = messageAt(source, index);
+        var conversation = conversationById(currentId);
+        var previous = messageAt(conversation, index);
         if (busy || !previous || previous.role !== "user") {
             return false;
         }
@@ -1004,7 +1059,6 @@ Item {
         if (question.length === 0 && kept.length === 0 && !hasFresh) {
             return false;
         }
-        // Lues avant rewindTo : changer de conversation recharge les pièces jointes.
         var addedImages = attachments.filter(isImageAttachment).map(function (item) {
             return { "path": item.path, "name": item.name };
         });
@@ -1015,18 +1069,9 @@ Item {
         });
         // Le titre tiré de la première question suit sa nouvelle version.
         var retitle = index === 0 && question.length > 0
-            && source.title === shorten(previous.text);
+            && conversation.title === shorten(previous.text);
 
-        var conversation = rewindTo(index);
-        if (conversation !== source) {
-            // Branche : les pièces jointes pas encore envoyées partent avec elle.
-            source.attachments = (source.attachments || []).filter(function (item) {
-                return item.fresh !== true;
-            });
-        }
-        conversation.attachments = joined;
-        attachments = joined.slice();
-        conversation.messages[index] = {
+        addVersion(conversation, index, {
             "role": "user",
             "text": question,
             "time": Date.now(),
@@ -1035,10 +1080,11 @@ Item {
                 return item.name;
             }),
             "images": kept.concat(addedImages)
-        };
+        });
+        conversation.attachments = joined;
+        attachments = joined.slice();
         if (retitle) {
-            conversation.title = conversation === source
-                ? shorten(question) : branchTitle(shorten(question));
+            conversation.title = shorten(question);
         }
         conversation.updated = Date.now();
         touch();

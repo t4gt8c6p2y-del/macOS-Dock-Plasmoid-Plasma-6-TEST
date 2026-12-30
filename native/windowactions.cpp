@@ -14,8 +14,6 @@
 #include <QMetaObject>
 #include <QRectF>
 #include <QRegion>
-#include <QSettings>
-#include <QStandardPaths>
 #include <QStringList>
 #include <QWindow>
 #include <QVariant>
@@ -281,16 +279,6 @@ qreal WindowActions::devicePixelRatio(QObject *window) const
 {
     const auto *target = qobject_cast<QWindow *>(window);
     return target ? target->devicePixelRatio() : 1.0;
-}
-
-int WindowActions::magicLampDuration() const
-{
-    const QSettings settings(
-        QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)
-            + QStringLiteral("/kwinrc"),
-        QSettings::IniFormat);
-    return qMax(0, settings.value(
-        QStringLiteral("Effect-magiclamp/AnimationDuration"), 0).toInt());
 }
 
 void WindowActions::setInputRegion(QObject *window, const QRectF &rect) const

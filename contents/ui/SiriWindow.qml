@@ -457,6 +457,30 @@ Window {
         return "";
     }
 
+    // Titre sans les marques Markdown (il est déjà affiché en gras).
+    function plainTitle(title) {
+        return String(title || "").replace(/\*\*/g, "").replace(/^#+\s+/, "");
+    }
+
+    // Aperçu d'un message pour la barre latérale, en Text.StyledText : le gras
+    // et les titres Markdown sont en gras, les autres marques sont retirées.
+    function styledPreview(text) {
+        return String(text)
+            .replace(/```[^\n]*/g, "")
+            .replace(/!?\[([^\]\n]*)\]\([^)\n]*\)/g, "$1")
+            .replace(/^[ \t]*#{1,6}[ \t]+(.+)$/gm, function (line, heading) {
+                return "**" + heading.replace(/\*\*/g, "") + "**";
+            })
+            .replace(/^[ \t]*>[ \t]?/gm, "")
+            .replace(/^[ \t]*[-*+][ \t]+/gm, "• ")
+            .replace(/`([^`\n]*)`/g, "$1")
+            .replace(/(^|[^*\w])\*(?![\s*])([^*\n]*[^*\s])\*(?![*\w])/g, "$1$2")
+            .replace(/\s+/g, " ").trim()
+            .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+            .replace(/\*\*(?=\S)(.*?\S)\*\*/g, "<b>$1</b>")
+            .replace(/\*\*/g, "");
+    }
+
     // Hauteur approximative d'une carte : sert seulement à choisir la colonne.
     function estimateCardHeight(conversation) {
         var titleLength = String(conversation.title || "").length;
@@ -584,8 +608,7 @@ Window {
 
     function sendEdit(text) {
         var index = editingIndex;
-        // Retiré avant l'envoi : la modification peut ouvrir une branche, et un
-        // changement de conversation annule la modification en cours.
+        // Retiré avant l'envoi ; remis si l'envoi est refusé.
         editingIndex = -1;
         transcript.stickToEnd = true;
         if (chat.editMessage(index, text, searchOptions())) {
@@ -604,6 +627,15 @@ Window {
         transcript.stickToEnd = true;
         chat.regenerate(index, searchOptions());
         focusInput();
+    }
+
+    function showVersion(index, version) {
+        if (!chat) {
+            return;
+        }
+        // La modification en cours visait un message qui va changer.
+        cancelEdit();
+        chat.switchVersion(index, version);
     }
 
     function branchFrom(index) {
@@ -638,7 +670,9 @@ Window {
         }
         for (var i = conversation.messages.length - 1; i >= 0; --i) {
             if (!conversation.messages[i].error) {
-                var preview = String(conversation.messages[i].text).replace(/\s+/g, " ").trim();
+                // Le début suffit : l'aperçu n'a que quelques lignes.
+                var preview = String(conversation.messages[i].text)
+                    .substring(0, 600).trim();
                 // Message sans texte : une image seule.
                 var pictures = conversation.messages[i].images;
                 if (preview.length === 0 && Array.isArray(pictures) && pictures.length > 0) {
@@ -1175,7 +1209,7 @@ Window {
                 width: Math.max(40, providerChip.x - x - 12)
                 anchors.verticalCenter: parent.verticalCenter
                 elide: Text.ElideRight
-                text: win.chat && win.chat.current ? win.chat.current.title : "Siri IA"
+                text: win.chat && win.chat.current ? win.plainTitle(win.chat.current.title) : "Siri IA"
                 font.pixelSize: 14
                 font.weight: Font.DemiBold
                 color: win.inkSoft
@@ -1298,7 +1332,9 @@ Window {
                     var item = list[k];
                     parts.push(String(item.id) + ":" + String(item.updated) + ":"
                         + String(item.title) + ":" + (item.pinned ? 1 : 0) + ":"
-                        + (item.messages ? item.messages.length : 0));
+                        + (item.messages ? item.messages.length : 0) + ":"
+                        + (item.messages && item.messages.length > 0
+                            ? item.messages[item.messages.length - 1].time : 0));
                 }
                 var signature = parts.join("|");
                 if (signature === sidebar.listSignature) {
@@ -1429,7 +1465,8 @@ Window {
                             Text {
                                 width: parent.width - (conversationRow.modelData.pinned ? 18 : 0) - dateText.implicitWidth - 6
                                 elide: Text.ElideRight
-                                text: conversationRow.modelData.title
+                                textFormat: Text.PlainText
+                                text: win.plainTitle(conversationRow.modelData.title)
                                 font.pixelSize: 14
                                 font.weight: Font.DemiBold
                                 color: win.ink
@@ -1450,7 +1487,8 @@ Window {
                             wrapMode: Text.WordWrap
                             maximumLineCount: 2
                             elide: Text.ElideRight
-                            text: win.lastText(conversationRow.modelData)
+                            textFormat: Text.StyledText
+                            text: win.styledPreview(win.lastText(conversationRow.modelData))
                             font.pixelSize: 13
                             color: win.inkSoft
                         }
@@ -1669,6 +1707,9 @@ Window {
                 }
                 onRegenerateRequested: function (index) {
                     win.regenerate(index);
+                }
+                onVersionRequested: function (index, version) {
+                    win.showVersion(index, version);
                 }
                 onBranchRequested: function (index) {
                     win.branchFrom(index);
@@ -2095,7 +2136,8 @@ Window {
                 wrapMode: Text.WordWrap
                 maximumLineCount: 3
                 elide: Text.ElideRight
-                text: card.conversation.title
+                textFormat: Text.PlainText
+                text: win.plainTitle(card.conversation.title)
                 font.pixelSize: 15
                 font.weight: Font.Bold
                 color: win.ink
@@ -2107,7 +2149,8 @@ Window {
                 wrapMode: Text.WordWrap
                 maximumLineCount: 4
                 elide: Text.ElideRight
-                text: card.preview
+                textFormat: Text.StyledText
+                text: win.styledPreview(card.preview)
                 font.pixelSize: 13
                 color: win.inkSoft
             }

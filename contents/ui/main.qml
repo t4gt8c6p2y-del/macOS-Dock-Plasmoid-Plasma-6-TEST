@@ -601,7 +601,7 @@ PlasmoidItem {
         && !fullscreenWindowPresent
         && (!autoHideRequired || revealedForMaximized
             || baseHovered || overlayHovered || openMenuCount > 0
-            || openPreviewCount > 0 || restoreDockTimer.running)
+            || openPreviewCount > 0)
     property real dockRevealProgress: dockRequestedVisible ? 1.0 : 0.0
     readonly property bool dockWindowVisible: dockAvailable
         && (dockRequestedVisible || dockRevealProgress > 0.001)
@@ -612,6 +612,15 @@ PlasmoidItem {
     readonly property int dockEdgeMargin: Math.max(0, Math.ceil(panelEdgeMargin
         - ((isVertical ? baseWindowWidth : baseWindowHeight) + panelEdgeMargin)
             * (1.0 - dockRevealProgress)))
+    // La lampe magique de KWin s'arrête sur le bord du rectangle publié qui
+    // est tourné vers la fenêtre. On ne publie que la moitié de l'icône située
+    // côté écran : ce bord passe alors par le centre de l'icône, d'où
+    // l'animation part et où elle arrive.
+    readonly property real iconGeometryDepth: baseIconSize / 2
+    readonly property real iconGeometryOffset:
+        dockLocation === PlasmaCore.Types.BottomEdge
+            || dockLocation === PlasmaCore.Types.RightEdge
+            ? baseIconSize - iconGeometryDepth : 0
     // Nombre d'icônes dont l'application est en cours de démarrage (rebond).
     property int startupBounceCount: 0
     // Vrai pendant que les icônes reviennent à leur taille de repos après que
@@ -1816,51 +1825,20 @@ PlasmoidItem {
             collectWindowTitles());
     }
 
-    // Date de la dernière restauration pour laquelle le Dock a attendu.
-    property real restoreHeldAt: 0
-
-    // Pendant ce temps, un Dock affiché ne redescend pas (voir
-    // dockRequestedVisible).
-    Timer {
-        id: restoreDockTimer
-
-        repeat: false
-    }
-
     function updateScreenWindowState() {
         windowStateUpdatePending = false;
-        if (hideOnMaximized) {
-            noteMinimizeStates();
-        }
         var maximizedPresent = false;
         var fullscreenPresent = false;
-        var restoredAt = 0;
         for (var row = 0; row < screenWindowsModel.count; ++row) {
             var index = screenWindowsModel.makeModelIndex(row);
-            var maximized = Boolean(screenWindowsModel.data(index,
-                TaskManager.AbstractTasksModel.IsMaximized));
-            maximizedPresent = maximizedPresent || maximized;
+            maximizedPresent = maximizedPresent || Boolean(
+                screenWindowsModel.data(index,
+                    TaskManager.AbstractTasksModel.IsMaximized));
             fullscreenPresent = fullscreenPresent || Boolean(
                 screenWindowsModel.data(index,
                     TaskManager.AbstractTasksModel.IsFullScreen));
-            if (maximized && hideOnMaximized) {
-                var ids = screenWindowsModel.data(index,
-                    TaskManager.AbstractTasksModel.WinIdList);
-                if (ids && ids.length > 0
-                        && windowJustRestored(String(ids[0]))) {
-                    restoredAt = Math.max(restoredAt,
-                        restoredWindowAt[String(ids[0])]);
-                }
-            }
-        }
-        // Fenêtre maximisée restaurée : le Dock ne descend qu'une fois
-        // l'animation de KWin (lampe magique) terminée. À faire avant de
-        // publier l'état « maximisée », qui le ferait descendre aussitôt.
-        if (restoredAt > restoreHeldAt) {
-            restoreHeldAt = restoredAt;
-            if (dockRequestedVisible) {
-                restoreDockTimer.interval = restoreDuration;
-                restoreDockTimer.restart();
+            if (maximizedPresent && fullscreenPresent) {
+                break;
             }
         }
         if (desktopSwitching && (maximizedPresent !== maximizedWindowPresent
@@ -1899,23 +1877,9 @@ PlasmoidItem {
     // gauche et à droite) la fenêtre déjà en place pendant que l'animation
     // n'a pas fini : un « rafraîchissement » visible. On les ajoute donc au
     // verre une fois l'animation terminée.
-    // Durée de cette animation plus une petite marge (voir
-    // restoreAnimationDuration), relue à chaque restauration.
-    property int restoreDuration: 400
-    readonly property int restoreHoldMs: Math.max(450, restoreDuration)
+    readonly property int restoreHoldMs: 450
     property var minimizedWindowIds: ({})
     property var restoredWindowAt: ({})
-
-    // Lampe magique : 250 ms par défaut, réglable dans les effets du bureau,
-    // et suit la « Vitesse des animations » de Plasma.
-    function restoreAnimationDuration() {
-        var factor = Kirigami.Units.longDuration / 200;
-        var custom = typeof windowActions.magicLampDuration === "function"
-            ? windowActions.magicLampDuration() : 0;
-        var duration = custom > 0
-            ? custom * Math.max(1, factor) : 250 * factor;
-        return Math.round(duration) + 150;
-    }
 
     function noteMinimizeStates() {
         var now = Date.now();
@@ -1944,7 +1908,6 @@ PlasmoidItem {
             }
         }
         if (restored) {
-            restoreDuration = restoreAnimationDuration();
             restoreHoldTimer.restart();
         }
     }
@@ -3537,10 +3500,6 @@ PlasmoidItem {
         screenGeometry: screenWindowsModel.screenGeometry
         filterMinimized: false
         filterHidden: true
-
-        // Le nombre ne change pas à la restauration : ceci note seulement
-        // les fenêtres déjà réduites au démarrage.
-        onCountChanged: Qt.callLater(root.noteMinimizeStates)
     }
 
     Connections {
@@ -5264,12 +5223,15 @@ PlasmoidItem {
                 // Invisible, mais pas `visible: false` : la géométrie d'un
                 // item doit rester résolvable dans le graphe de scène.
                 opacity: 0
-                width: root.baseIconSize
-                height: root.baseIconSize
-                x: root.isVertical ? root.crossMargin
+                width: root.isVertical ? root.iconGeometryDepth
+                    : root.baseIconSize
+                height: root.isVertical ? root.baseIconSize
+                    : root.iconGeometryDepth
+                x: root.isVertical
+                    ? root.crossMargin + root.iconGeometryOffset
                     : proxyCenter - width / 2
                 y: root.isVertical ? proxyCenter - height / 2
-                    : root.crossMargin
+                    : root.crossMargin + root.iconGeometryOffset
 
                 function publishBaseGeometry() {
                     if (!baseWindow.visible) {
@@ -5676,10 +5638,15 @@ PlasmoidItem {
                     // Unsichtbar, aber nicht `visible: false` — die Geometrie
                     // eines Items muss im Szenengraph auflösbar bleiben.
                     opacity: 0
-                    width: root.baseIconSize
-                    height: root.baseIconSize
-                    x: root.isVertical ? proxyCrossPos : proxyCenter - width / 2
-                    y: root.isVertical ? proxyCenter - height / 2 : proxyCrossPos
+                    width: root.isVertical ? root.iconGeometryDepth
+                        : root.baseIconSize
+                    height: root.isVertical ? root.baseIconSize
+                        : root.iconGeometryDepth
+                    x: root.isVertical
+                        ? proxyCrossPos + root.iconGeometryOffset
+                        : proxyCenter - width / 2
+                    y: root.isVertical ? proxyCenter - height / 2
+                        : proxyCrossPos + root.iconGeometryOffset
 
                     function publishEdgeGeometry() {
                         // Publié tant que la fenêtre de bord est affichée, même

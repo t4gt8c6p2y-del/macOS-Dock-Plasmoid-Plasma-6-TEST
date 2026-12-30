@@ -42,11 +42,16 @@ ListView {
     property bool canRewrite: true
     // Change avec la conversation (deux branches commencent par les mêmes messages).
     property string conversationKey: ""
+    // Vrai le temps d'afficher une autre version d'un message : le fil ne doit
+    // pas défiler, les flèches restent sous le pointeur.
+    property bool holdPosition: false
 
     signal copyRequested(string text)
     signal editRequested(int index, string text)
     signal regenerateRequested(int index)
     signal branchRequested(int index)
+    // Autre version d'une question (flèches ‹ 2/2 ›).
+    signal versionRequested(int index, int version)
     // Clic sur une image envoyée : la fenêtre l'affiche en grand (ImageViewer).
     signal imageClicked(string path)
 
@@ -71,7 +76,20 @@ ListView {
         return String(message.time) + ":" + String(message.role) + ":"
             + String(message.text).length + ":" + (message.error === true ? 1 : 0) + ":"
             + (message.images ? message.images.length : 0) + ":"
-            + (message.sources ? message.sources.length : 0);
+            + (message.sources ? message.sources.length : 0) + ":"
+            + (message.versions ? message.version + "/" + message.versions.length : "");
+    }
+
+    // Une ligne du modèle : le message sans ses autres versions (seul leur
+    // nombre sert à l'affichage).
+    function rowData(message) {
+        if (!message.versions) {
+            return JSON.stringify(message);
+        }
+        var shown = Object.assign({}, message);
+        shown.versionCount = message.versions.length;
+        delete shown.versions;
+        return JSON.stringify(shown);
     }
 
     function syncMessages() {
@@ -84,11 +102,16 @@ ListView {
         }
         var signature = conversationKey + "#" + parts.join("|");
         if (signature === shownSignature) {
+            holdPosition = false;
             return;
         }
-        var first = conversationKey + ":" + (list.length > 0 ? String(list[0].time) : "");
+        // Sans clé (Spotlight), la conversation se reconnaît à son premier
+        // message ; avec une clé, ce message peut changer de version.
+        var first = conversationKey.length > 0 ? conversationKey
+            : (list.length > 0 ? String(list[0].time) : "");
         var otherConversation = list.length === 0 || store.count === 0 || first !== shownFirstTime;
-        var wasAtEnd = otherConversation || stickToEnd || atYEnd || contentHeight <= height + 4;
+        var wasAtEnd = otherConversation || (!holdPosition
+            && (stickToEnd || atYEnd || contentHeight <= height + 4));
         var savedY = contentY;
         shownSignature = signature;
         if (otherConversation) {
@@ -105,10 +128,10 @@ ListView {
         for (var j = 0; j < list.length; ++j) {
             if (j < store.count) {
                 if (shownParts[j] !== parts[j]) {
-                    store.set(j, { "json": JSON.stringify(list[j]) });
+                    store.set(j, { "json": rowData(list[j]) });
                 }
             } else {
-                store.append({ "json": JSON.stringify(list[j]) });
+                store.append({ "json": rowData(list[j]) });
             }
         }
         shownParts = parts;
@@ -117,7 +140,15 @@ ListView {
         } else {
             Qt.callLater(function () {
                 view.contentY = savedY;
+                view.returnToBounds();
             });
+        }
+        if (holdPosition) {
+            // La liste prend tout de suite en compte ses nouvelles lignes, tant
+            // que le défilement automatique est suspendu (sinon elle le ferait
+            // à l'image suivante, et sauterait en bas du fil).
+            view.forceLayout();
+            holdPosition = false;
         }
     }
 
@@ -160,7 +191,11 @@ ListView {
     property int revealingRows: 0
     property bool stickToEnd: true
 
-    onCountChanged: scrollTimer.restart()
+    onCountChanged: {
+        if (!holdPosition) {
+            scrollTimer.restart();
+        }
+    }
     onBusyChanged: scrollTimer.restart()
     // Pendant l'écriture d'une réponse, le fil suit le bas du texte. Le défilement
     // est demandé par un minuteur et non dans le gestionnaire de contentHeight :
@@ -242,6 +277,9 @@ ListView {
             return found;
         }
         readonly property bool hasText: String(msg.text).trim().length > 0
+        // Versions d'une question modifiée ou régénérée.
+        readonly property int versionCount: msg.versionCount || 0
+        readonly property int versionIndex: msg.version || 0
         // Taille des images de la question : une seule est grande (en entier),
         // plusieurs sont des vignettes carrées.
         readonly property real imageWidth: imageList.length === 1 ? (view.compact ? 200 : 260) : 108
@@ -253,14 +291,10 @@ ListView {
         width: view.width - view.leftMargin - view.rightMargin
         height: isUser ? userColumn.height : assistantColumn.height
 
-        function runAction(action) {
-            if (action === "copy") {
-                view.copyRequested(row.msg.text);
-            } else if (action === "edit") {
-                view.editRequested(row.index, row.msg.text);
-            } else {
-                view.regenerateRequested(row.index);
-            }
+        function showVersion(version) {
+            view.holdPosition = true;
+            view.stickToEnd = false;
+            view.versionRequested(row.index, version);
         }
 
         // Écriture progressive d'une réponse qui vient d'arriver : nombre de
@@ -454,39 +488,85 @@ ListView {
                 color: view.inkSoft
             }
 
-            // Copier, modifier, régénérer. Rien n'est créé là où les actions sont
-            // coupées (Spotlight).
+            // Versions, copier, modifier, régénérer. Rien n'est créé là où les
+            // actions sont coupées (Spotlight).
             Loader {
                 active: view.messageActions && row.isUser
                 visible: active
                 anchors.right: parent.right
 
                 sourceComponent: Row {
-                    spacing: 10
+                    spacing: 2
 
-                    Repeater {
-                        model: (row.hasText ? ["copy"] : []).concat(
-                            view.canRewrite ? ["edit", "regenerate"] : [])
+                    // Nom de l'icône survolée.
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        rightPadding: 4
+                        text: copyButton.hovered ? i18n("Copy")
+                            : (editButton.hovered ? i18n("Edit")
+                                : (regenerateButton.hovered ? i18n("Regenerate") : ""))
+                        font.pixelSize: 12
+                        color: view.inkSoft
+                    }
 
-                        delegate: Text {
-                            id: actionLink
+                    // ‹ 2/2 ›
+                    Row {
+                        visible: row.versionCount > 1
+                        rightPadding: 6
 
-                            required property string modelData
-
-                            text: modelData === "copy" ? i18n("Copy")
-                                : (modelData === "edit" ? i18n("Edit") : i18n("Regenerate"))
-                            font.pixelSize: 12
-                            color: actionArea.containsMouse ? view.inkStrong : view.inkSoft
-
-                            MouseArea {
-                                id: actionArea
-
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: row.runAction(actionLink.modelData)
-                            }
+                        ActionIcon {
+                            kind: "chevronLeft"
+                            idleColor: view.inkSoft
+                            hotColor: view.inkStrong
+                            available: view.canRewrite && row.versionIndex > 0
+                            onClicked: row.showVersion(row.versionIndex - 1)
                         }
+
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: (row.versionIndex + 1) + "/" + row.versionCount
+                            font.pixelSize: 12
+                            color: view.inkSoft
+                        }
+
+                        ActionIcon {
+                            kind: "chevronRight"
+                            idleColor: view.inkSoft
+                            hotColor: view.inkStrong
+                            available: view.canRewrite
+                                && row.versionIndex < row.versionCount - 1
+                            onClicked: row.showVersion(row.versionIndex + 1)
+                        }
+                    }
+
+                    ActionIcon {
+                        id: copyButton
+
+                        visible: row.hasText
+                        kind: "copy"
+                        idleColor: view.inkSoft
+                        hotColor: view.inkStrong
+                        onClicked: view.copyRequested(row.msg.text)
+                    }
+
+                    ActionIcon {
+                        id: editButton
+
+                        visible: view.canRewrite
+                        kind: "pencil"
+                        idleColor: view.inkSoft
+                        hotColor: view.inkStrong
+                        onClicked: view.editRequested(row.index, row.msg.text)
+                    }
+
+                    ActionIcon {
+                        id: regenerateButton
+
+                        visible: view.canRewrite
+                        kind: "refresh"
+                        idleColor: view.inkSoft
+                        hotColor: view.inkStrong
+                        onClicked: view.regenerateRequested(row.index)
                     }
                 }
             }
@@ -649,6 +729,43 @@ ListView {
                         cursorShape: Qt.PointingHandCursor
                         onClicked: view.branchRequested(row.index)
                     }
+                }
+            }
+        }
+    }
+
+    // Petit bouton à pictogramme sous une question.
+    component ActionIcon: Item {
+        id: button
+
+        property string kind
+        property color idleColor
+        property color hotColor
+        property bool available: true
+        readonly property bool hovered: area.containsMouse
+
+        signal clicked()
+
+        width: 24
+        height: 22
+        opacity: available ? 1 : 0.35
+
+        SpotlightGlyph {
+            anchors.centerIn: parent
+            kind: button.kind
+            size: 15
+            color: button.hovered && button.available ? button.hotColor : button.idleColor
+        }
+
+        MouseArea {
+            id: area
+
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: button.available ? Qt.PointingHandCursor : Qt.ArrowCursor
+            onClicked: {
+                if (button.available) {
+                    button.clicked();
                 }
             }
         }
