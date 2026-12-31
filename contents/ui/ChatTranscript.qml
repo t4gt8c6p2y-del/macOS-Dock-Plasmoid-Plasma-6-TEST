@@ -753,7 +753,8 @@ ListView {
         SpotlightGlyph {
             anchors.centerIn: parent
             kind: button.kind
-            size: 15
+            size: 16
+            supersample: 2
             color: button.hovered && button.available ? button.hotColor : button.idleColor
         }
 

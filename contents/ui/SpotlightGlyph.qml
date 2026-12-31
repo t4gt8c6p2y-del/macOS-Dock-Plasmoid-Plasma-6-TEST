@@ -12,6 +12,15 @@ Item {
     property real lineWidth: 1.6
     // Forme pleine (étoile des favoris).
     property bool filled: false
+    // 1 : texture à la taille affichée. 2 : deux fois plus fine, pour les petites
+    // icônes au trait mince qui sortent sinon en escalier (surtout avec une mise
+    // à l'échelle de l'écran).
+    property int supersample: 1
+    // Pixels réels par unité. Window.devicePixelRatio (échelles fractionnaires)
+    // n'existe qu'à partir de Qt 6.11.
+    readonly property real pixelRatio: (Window.window && Window.window.devicePixelRatio)
+        || Screen.devicePixelRatio
+    readonly property int textureSide: Math.max(1, Math.round(size * pixelRatio) * supersample)
 
     implicitWidth: size
     implicitHeight: size
@@ -55,6 +64,12 @@ Item {
         height: glyph.size
         layer.enabled: true
         layer.samples: 4
+        // Suréchantillonnage : la texture est calculée plus grande puis réduite
+        // avec lissage (sans « smooth », Qt la recopie au pixel le plus proche).
+        layer.smooth: glyph.supersample > 1
+        layer.mipmap: glyph.supersample > 1
+        layer.textureSize: glyph.supersample > 1
+            ? Qt.size(glyph.textureSide, glyph.textureSide) : Qt.size(0, 0)
 
         ShapePath {
             scale: Qt.size(glyph.size / 24, glyph.size / 24)

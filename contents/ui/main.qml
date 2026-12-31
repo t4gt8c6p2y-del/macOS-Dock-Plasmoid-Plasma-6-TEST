@@ -613,10 +613,10 @@ PlasmoidItem {
         - ((isVertical ? baseWindowWidth : baseWindowHeight) + panelEdgeMargin)
             * (1.0 - dockRevealProgress)))
     // La lampe magique de KWin s'arrête sur le bord du rectangle publié qui
-    // est tourné vers la fenêtre. On ne publie que la moitié de l'icône située
-    // côté écran : ce bord passe alors par le centre de l'icône, d'où
-    // l'animation part et où elle arrive.
-    readonly property real iconGeometryDepth: baseIconSize / 2
+    // est tourné vers la fenêtre. On ne publie que les trois quarts de l'icône
+    // situés côté écran : ce bord passe alors à mi-chemin entre le bord de
+    // l'icône et son centre, d'où l'animation part et où elle arrive.
+    readonly property real iconGeometryDepth: baseIconSize * 3 / 4
     readonly property real iconGeometryOffset:
         dockLocation === PlasmaCore.Types.BottomEdge
             || dockLocation === PlasmaCore.Types.RightEdge

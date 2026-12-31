@@ -100,15 +100,11 @@ Window {
     readonly property real titleBarHeight: 52
     // Thème « Liquid Glass for KDE » (rayon des coins vu par KWin).
     property var glassTheme: ({})
-    // Rayon des coins : celui de la forme que KWin donne à la fenêtre, pour que
-    // le fond noir la remplisse exactement (rien ne dépasse du liseré de KWin).
-    // Bords dessinés par la fenêtre elle-même : coins arrondis (30 px) et
-    // liseré fin et clair (plus lumineux en haut). KWin n'ajoute plus son
-    // propre contour. Mettre false pour revenir au liseré de l'effet Liquid
-    // Glass de KWin (rayon pris dans son thème).
-    readonly property bool ownEdges: true
+    // Rayon des coins : celui de la forme que KWin donne à la fenêtre, pris dans
+    // le thème. La fenêtre ne dessine aucun contour à elle : c'est celui du
+    // système (effet Liquid Glass de KWin), comme ailleurs.
     readonly property real cornerRadius: maximized
-        ? 0 : (ownEdges ? 30 : Math.min(Number(glassTheme.popupRadius || 22), 40))
+        ? 0 : Math.min(Number(glassTheme.popupRadius || 22), 40)
 
     flags: Qt.Window | Qt.FramelessWindowHint
     color: "transparent"
@@ -131,43 +127,8 @@ Window {
     // noir (toute la fenêtre, mêmes coins) : le liseré tombe alors sur le bord.
     property string glassKey: ""
 
-    // Zone floutée par KWin : la barre latérale, du bord de la fenêtre (liseré
-    // compris : aucune marge sans flou qui laisserait voir l'arrière-plan net) jusqu'un
-    // peu SOUS le volet de droite. Ce volet est opaque : le dépassement ne se voit
-    // pas, mais il évite toute bande non floutée entre les deux (arrondi de la
-    // largeur, pixel d'écran). Coins arrondis à gauche seulement.
-    function sidebarRects() {
-        var side = Math.ceil(sidebarWidth) + 4;
-        var half = Math.round(side / 2);
-        var tall = Math.ceil(height);
-        var round = ownEdges && !maximized ? Math.round(cornerRadius) : 0;
-        return [
-            { "x": 0, "y": 0, "width": side, "height": tall, "radius": round },
-            // Rectangle droit sur la moitié de droite : coins de droite carrés.
-            { "x": half, "y": 0, "width": side - half, "height": tall, "radius": 0 }
-        ];
-    }
-
     function updateGlass(force) {
         if (!visible) {
-            return;
-        }
-        if (ownEdges) {
-            if (!sidebarBlur) {
-                // Les bords sont dessinés ici : KWin ne trace rien.
-                if (glassKey !== "own") {
-                    glassKey = "own";
-                    glassBlur.clear(win);
-                }
-                return;
-            }
-            var sideRects = sidebarRects();
-            var sideKey = "side" + JSON.stringify(sideRects);
-            if (!force && sideKey === glassKey) {
-                return;
-            }
-            glassKey = sideKey;
-            glassBlur.apply(win, sideRects);
             return;
         }
         var rects = [{ "x": 0, "y": 0, "width": Math.round(width),
@@ -197,8 +158,6 @@ Window {
     }
 
     onCornerRadiusChanged: glassTimer.restart()
-    onSidebarBlurChanged: glassTimer.restart()
-    onSidebarWidthChanged: glassTimer.restart()
 
     // Hauteur de coin à laisser libre au bord d'un contenu coupé par un
     // rectangle : si ce rectangle est à `distance` px du côté de la fenêtre, il
@@ -896,44 +855,11 @@ Window {
     // n'est pas maximisée. Aucun contour n'est dessiné ici : le liseré est celui
     // de l'effet Liquid Glass de KWin, tracé le long de la forme indiquée par
     // updateGlass() (donc exactement sur le bord de la fenêtre).
-    // Liseré : un anneau de 1 px (sombre en mode clair, clair en mode sombre).
-    Rectangle {
-        id: edgeRing
-
-        // Barre latérale translucente : ce dégradé se verrait à travers elle, le
-        // liseré est alors dessiné par edgeRingFlat.
-        visible: win.ownEdges && !win.maximized && !win.sidebarBlur
-        // Apparaît en fondu avec la fenêtre (voir « appear »).
-        opacity: frame.opacity
-        anchors.fill: parent
-        radius: win.cornerRadius
-        gradient: Gradient {
-            GradientStop { position: 0.0; color: win.lightMode ? Qt.rgba(0, 0, 0, 0.10) : Qt.rgba(1, 1, 1, 0.42) }
-            GradientStop { position: 0.3; color: win.lightMode ? Qt.rgba(0, 0, 0, 0.14) : Qt.rgba(1, 1, 1, 0.16) }
-            GradientStop { position: 1.0; color: win.lightMode ? Qt.rgba(0, 0, 0, 0.20) : Qt.rgba(1, 1, 1, 0.22) }
-        }
-    }
-
-    // Liseré quand la barre latérale est translucente : un vrai contour de 1 px
-    // (d'une seule teinte), sans rien derrière la barre latérale.
-    Rectangle {
-        id: edgeRingFlat
-
-        visible: win.ownEdges && !win.maximized && win.sidebarBlur
-        opacity: frame.opacity
-        anchors.fill: parent
-        radius: win.cornerRadius
-        color: "transparent"
-        border.width: 1
-        border.color: win.lightMode ? Qt.rgba(0, 0, 0, 0.16) : Qt.rgba(1, 1, 1, 0.26)
-    }
-
     Rectangle {
         id: frame
 
         anchors.fill: parent
-        anchors.margins: win.ownEdges && !win.maximized ? 1 : 0
-        radius: Math.max(0, win.cornerRadius - anchors.margins)
+        radius: win.cornerRadius
         // Fond de la barre latérale ; le volet de droite est blanc (clair) ou noir (sombre).
         color: win.sidebarBlur ? win.sidebarGlass : win.sidebarColor
 
