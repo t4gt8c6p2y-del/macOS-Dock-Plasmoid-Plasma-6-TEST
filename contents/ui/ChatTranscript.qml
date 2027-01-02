@@ -95,10 +95,8 @@ ListView {
     function syncMessages() {
         var list = messages || [];
         var parts = [];
-        var chars = 0;
         for (var i = 0; i < list.length; ++i) {
             parts.push(partSignature(list[i]));
-            chars += String(list[i].text).length;
         }
         var signature = conversationKey + "#" + parts.join("|");
         if (signature === shownSignature) {
@@ -116,8 +114,6 @@ ListView {
         shownSignature = signature;
         if (otherConversation) {
             // Autre conversation : on vide d'abord, puis on remplit.
-            console.log("macOS Dock: transcript opens a conversation of " + list.length
-                + " messages, " + chars + " characters");
             store.clear();
             shownFirstTime = first;
             stickToEnd = true;

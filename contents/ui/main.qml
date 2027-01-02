@@ -138,6 +138,14 @@ PlasmoidItem {
     // Siri IA du Spotlight n'en dépendent pas : ils suivent seulement les
     // réglages du widget, comme avant.
     readonly property var settingsAppAppearance: spotlightBackend.appearanceSettings
+    Timer {
+        interval: 2000
+        repeat: true
+        triggeredOnStart: true
+        running: (root.spotlightWindow !== null && root.spotlightWindow.visible)
+            || (root.siriWindow !== null && root.siriWindow.visible)
+        onTriggered: spotlightBackend.refreshAppearanceSettings()
+    }
     // Liquid Glass du menu d'applications.
     readonly property real spotlightMenuBlur: boundedNumber(
         Plasmoid.configuration.spotlightMenuBlur, 10, 0, 64)
@@ -1087,10 +1095,6 @@ PlasmoidItem {
         target: virtualDesktopInfo
 
         function onCurrentDesktopChanged() {
-            // Diagnostic : visible dans le journal (journalctl --user -b).
-            console.info("macOS Dock: desktop changed, maximized before:",
-                root.maximizedWindowPresent, "reveal:",
-                root.dockRevealProgress.toFixed(2));
             root.desktopSwitching = true;
             desktopSwitchTimer.restart();
             root.updateScreenWindowState();
@@ -1841,12 +1845,6 @@ PlasmoidItem {
                 break;
             }
         }
-        if (desktopSwitching && (maximizedPresent !== maximizedWindowPresent
-                || fullscreenPresent !== fullscreenWindowPresent)) {
-            console.info("macOS Dock: window state after desktop change,"
-                + " maximized:", maximizedPresent, "fullscreen:",
-                fullscreenPresent);
-        }
         maximizedWindowPresent = maximizedPresent;
         fullscreenWindowPresent = fullscreenPresent;
     }
@@ -1867,7 +1865,6 @@ PlasmoidItem {
     // change la propriété que si le résultat est différent.
     property var backdropWindows: []
     property string backdropWindowsKey: ""
-    property int backdropWindowCount: -1
     property bool backdropUpdatePending: false
 
     // Fenêtres tout juste restaurées après une réduction. KWin les anime
@@ -2027,12 +2024,6 @@ PlasmoidItem {
         if (key !== backdropWindowsKey) {
             backdropWindowsKey = key;
             backdropWindows = result;
-            // Diagnostic : visible dans le journal (journalctl --user -b).
-            if (result.length !== backdropWindowCount) {
-                backdropWindowCount = result.length;
-                console.log("macOS Dock: windows on this screen for the glass:",
-                    result.length);
-            }
         }
     }
 

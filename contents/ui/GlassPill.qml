@@ -94,7 +94,9 @@ Item {
     Timer {
         interval: 300
         repeat: true
-        running: pill.visible && pill.scene !== null
+        // Inutile dans une fenêtre à l'arrière-plan, réduite ou fermée (les
+        // signaux ci-dessus suffisent à y suivre les déplacements).
+        running: pill.visible && pill.scene !== null && pill.Window.active
         onTriggered: pill.reposition()
     }
 

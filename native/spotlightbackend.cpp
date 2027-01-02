@@ -565,13 +565,8 @@ SpotlightBackend::SpotlightBackend(QObject *parent)
     QTimer::singleShot(0, this, &SpotlightBackend::updateDBusRegistration);
 
     // Réglages « Liquid Glass » de l'application Réglages : lus au démarrage, puis
-    // relus quand le fichier change.
+    // relus à la demande (tant que le Spotlight ou Siri IA est à l'écran).
     reloadAppearanceSettings(true);
-    m_appearanceTimer.setInterval(2000);
-    connect(&m_appearanceTimer, &QTimer::timeout, this, [this]() {
-        reloadAppearanceSettings(false);
-    });
-    m_appearanceTimer.start();
 
     // L'index des fichiers est libéré après 5 minutes sans recherche.
     m_fileIndexIdleTimer.setSingleShot(true);
@@ -615,6 +610,11 @@ bool SpotlightBackend::replaceLauncher() const
 QVariantMap SpotlightBackend::appearanceSettings() const
 {
     return m_appearance;
+}
+
+void SpotlightBackend::refreshAppearanceSettings()
+{
+    reloadAppearanceSettings(false);
 }
 
 void SpotlightBackend::reloadAppearanceSettings(bool force)
@@ -715,6 +715,13 @@ void SpotlightBackend::updateDBusRegistration()
     } else {
         releaseKRunnerService();
     }
+    // Tout ce qui est voulu est obtenu : plus rien à réessayer, la minuterie ne
+    // réveille plus plasmashell toutes les 4 s.
+    if (m_ownRegistered && (!m_replaceLauncher || m_krunnerRegistered)) {
+        m_retryTimer.stop();
+    } else if (!m_retryTimer.isActive()) {
+        m_retryTimer.start();
+    }
 }
 
 void SpotlightBackend::emitToggle()
@@ -759,9 +766,10 @@ QVariantList SpotlightBackend::applications() const
     QVariantList result;
     for (const KService::Ptr &service : services) {
         const QString id = service->storageId();
-        // Les lanceurs « Spotlight » et « Siri IA » du Dock n'ont rien à faire
-        // dans la grille du Spotlight lui-même.
-        if (id.isEmpty() || id.startsWith(QLatin1String("macosdock-")) || seen.contains(id)) {
+        // Le lanceur « Spotlight » du Dock n'a rien à faire dans sa propre
+        // grille ; « Siri IA », lui, y figure comme les autres applications.
+        if (id.isEmpty() || id == QLatin1String("macosdock-spotlight.desktop")
+            || seen.contains(id)) {
             continue;
         }
         seen.insert(id);

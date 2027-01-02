@@ -38,9 +38,6 @@ Item {
     // Nombre de fenêtres qui touchent réellement la zone.
     property int touchingCount: 0
     readonly property int activeCount: running ? touchingCount : 0
-    // Diagnostic : visible dans le journal (journalctl --user -b).
-    onTouchingCountChanged: console.log("macOS Dock: windows behind the glass:",
-        touchingCount)
 
     // Nombre de fenêtres qui touchent la zone et dont la première image n'est
     // pas encore arrivée (le flux de capture met un instant à démarrer). Le

@@ -109,6 +109,10 @@ Window {
     property string query: ""
     // Vrai : le panneau montre la conversation avec l'assistant.
     property bool aiView: false
+    // La conversation en cours est partagée avec la fenêtre Siri IA : le Spotlight
+    // n'en démarre une neuve qu'au moment où il s'en sert (question, pièce
+    // jointe). L'ouvrir pour lancer une application ne dérange plus Siri IA.
+    property bool ownChat: false
     // Passe à vrai à la première conversation : la vue est alors construite.
     property bool compactUsed: false
     // Vrai : le menu ouvert est celui du modèle d'IA (puce en haut de la
@@ -495,8 +499,9 @@ Window {
         lateRefresh.restart();
         aiView = false;
         query = initialText !== undefined ? String(initialText) : "";
+        ownChat = false;
         if (chat) {
-            chat.startNew();
+            chat.selectAvailableProvider();
         }
         if (mode !== 1) {
             mode = 1;
@@ -569,9 +574,10 @@ Window {
         if (!chat) {
             return;
         }
-        // openSpotlight() démarre une conversation vierge (et vide les pièces
+        // useChat() démarre une conversation vierge (et vide les pièces
         // jointes) : l'image est jointe ensuite.
         openSpotlight("");
+        useChat();
         chat.addAttachment(path, false, i18n("Screenshot"));
         aiView = true;
         Qt.callLater(focusField);
@@ -1232,6 +1238,13 @@ Window {
 
     // --- Actions -----------------------------------------------------------------------
     function launchApp(app) {
+        // « Siri IA » est une fenêtre à nous : inutile de lancer le programme de
+        // son lanceur (dbus-send) pour la demander.
+        if (app && app.desktopId === "macosdock-siri.desktop") {
+            closeSpotlight(true);
+            assistantRequested(false);
+            return;
+        }
         if (app && backend) {
             backend.launchApplication(app.desktopId);
         }
@@ -1284,7 +1297,15 @@ Window {
         Qt.callLater(focusField);
     }
 
+    function useChat() {
+        if (chat && !ownChat) {
+            chat.startNew();
+            ownChat = true;
+        }
+    }
+
     function attachFile(location) {
+        useChat();
         if (chat && !chat.addAttachment(location, false)
                 && chat.attachments.length >= chat.maxAttachments) {
             attachNotice = i18n("You can attach up to %1 items.", chat.maxAttachments);
@@ -1298,7 +1319,9 @@ Window {
         if (!chat) {
             return false;
         }
-        var state = chat.pasteFromClipboard();
+        // La conversation neuve n'est démarrée que s'il y a quelque chose à
+        // joindre (coller du texte ne la concerne pas).
+        var state = chat.pasteFromClipboard(useChat);
         if (state === "full") {
             attachNotice = i18n("You can attach up to %1 items.", chat.maxAttachments);
             attachNoticeTimer.restart();
@@ -1378,13 +1401,12 @@ Window {
         var question = String(text).trim();
         // Une image (ou un fichier) ajoutée depuis le dernier envoi suffit :
         // le message peut n'avoir aucun texte.
-        if (!chat || (question.length === 0 && !chat.hasFresh)) {
+        // Une réponse est déjà en cours (ici ou dans la fenêtre Siri IA) : le
+        // texte tapé est conservé.
+        if (!chat || chat.busy || (question.length === 0 && !(ownChat && chat.hasFresh))) {
             return;
         }
-        // Une réponse est déjà en cours : le texte tapé est conservé.
-        if (aiView && chat.currentBusy) {
-            return;
-        }
+        useChat();
         aiView = true;
         query = "";
         chat.ask(question, chat.activeProvider);
@@ -1555,6 +1577,7 @@ Window {
         } else if (id === "newinline") {
             if (chat) {
                 chat.startNew();
+                ownChat = true;
             }
             focusField();
         } else if (id === "screenshot") {
@@ -3538,9 +3561,9 @@ Window {
                         emptyText: i18n("How can I help?")
                         // Fermeture : une fois effacés, les messages sont retirés pour que
                         // leur texte ne soit pas remis en page pendant que la fenêtre rétrécit.
-                        messages: win.chat && !(win.compactContentOpacity === 0
+                        messages: win.chat && win.ownChat && !(win.compactContentOpacity === 0
                             && (win.hiding || !win.visible)) ? win.chat.currentMessages : []
-                        busy: win.chat ? win.chat.currentBusy : false
+                        busy: win.chat && win.ownChat ? win.chat.currentBusy : false
                         providerNames: win.chat
                             ? [win.chat.providerName(0), win.chat.providerName(1), win.chat.providerName(2),
                                 win.chat.providerName(3)]
@@ -3600,7 +3623,8 @@ Window {
                         id: attachStrip
 
                         opacity: win.compactContentOpacity
-                        readonly property bool shown: (!!win.chat && win.chat.attachments.length > 0)
+                        readonly property bool shown: (!!win.chat && win.ownChat
+                                && win.chat.attachments.length > 0)
                             || win.attachNotice.length > 0
 
                         anchors.left: parent.left
@@ -3614,7 +3638,7 @@ Window {
                         spacing: 6
 
                         Repeater {
-                            model: win.chat ? win.chat.attachments : []
+                            model: win.chat && win.ownChat ? win.chat.attachments : []
 
                             delegate: AttachmentCard {
                                 id: chip
@@ -3819,10 +3843,11 @@ Window {
                         Rectangle {
                             id: sendButton
 
-                            readonly property bool busy: win.chat ? win.chat.currentBusy : false
+                            readonly property bool busy: win.chat && win.ownChat
+                                ? win.chat.currentBusy : false
                             // Du texte, ou une image / un fichier prêt à partir.
                             readonly property bool typing: win.query.trim().length > 0
-                                || (!!win.chat && win.chat.hasFresh)
+                                || (!!win.chat && win.ownChat && win.chat.hasFresh)
 
                             visible: busy || typing
                             anchors.right: parent.right

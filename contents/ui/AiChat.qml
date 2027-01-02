@@ -121,6 +121,7 @@ Item {
     property var attachments: []
     property bool busy: false
     property string busyConversationId: ""
+    property int busyProvider: 0
 
     readonly property var current: conversationById(currentId)
     readonly property var currentMessages: {
@@ -601,7 +602,8 @@ Item {
     // Ctrl+V : joint l'image ou les fichiers du presse-papiers. Renvoie
     // « none » s'il n'y a rien à joindre (le champ colle alors son texte),
     // « full » si la limite est atteinte, « added » sinon.
-    function pasteFromClipboard() {
+    // « prepare » (facultatif) est appelée juste avant d'ajouter quelque chose.
+    function pasteFromClipboard(prepare) {
         if (!backend || typeof backend.clipboardAttachments !== "function") {
             return "none";
         }
@@ -614,6 +616,9 @@ Item {
             : (Array.isArray(data.items) ? data.items : []);
         if (items.length === 0) {
             return "none";
+        }
+        if (prepare) {
+            prepare();
         }
         var full = false;
         for (var i = 0; i < items.length; ++i) {
@@ -819,7 +824,17 @@ Item {
         if (!backend) {
             return;
         }
-        var list = conversations.slice(0, 300);
+        var list = conversations;
+        if (list.length > 300) {
+            var dropped = list.filter(function (conversation) {
+                return !conversation.pinned;
+            }).sort(function (a, b) {
+                return a.updated - b.updated;
+            }).slice(0, list.length - 300);
+            list = list.filter(function (conversation) {
+                return dropped.indexOf(conversation) < 0;
+            });
+        }
         backend.saveText("siri-history.json",
             JSON.stringify({ "version": 1, "conversations": list }));
     }
@@ -895,6 +910,7 @@ Item {
         var conversationId = conversation.id;
         busy = true;
         busyConversationId = conversationId;
+        busyProvider = providerIndex;
 
         var problem = providerProblem(providerIndex);
         if (problem.length > 0) {
@@ -1527,7 +1543,7 @@ Item {
                 return;
             }
             var conversationId = chat.busyConversationId;
-            var provider = chat.activeProvider;
+            var provider = chat.busyProvider;
             // cancel() interrompt la requête sans rappeler son gestionnaire.
             chat.cancel();
             chat.finishAnswer(conversationId, provider, false,

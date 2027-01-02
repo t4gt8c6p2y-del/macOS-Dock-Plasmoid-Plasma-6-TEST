@@ -120,6 +120,8 @@ public:
     bool replaceLauncher() const;
     void setReplaceLauncher(bool replace);
     QVariantMap appearanceSettings() const;
+    /** Relit le fichier de ces réglages s'il a changé. */
+    Q_INVOKABLE void refreshAppearanceSettings();
 
     // --- Applications ---------------------------------------------------
     /** [{ name, genericName, comment, icon, desktopId, category, keywords }] */
@@ -244,7 +246,6 @@ private:
     QTimer m_retryTimer;
     // Fichier de Réglages : surveillé par date et taille (un simple sondage, qui
     // résiste aux enregistrements par remplacement du fichier).
-    QTimer m_appearanceTimer;
     QVariantMap m_appearance;
     QDateTime m_appearanceStamp;
     qint64 m_appearanceSize = -1;
